@@ -362,7 +362,7 @@ jobs:
                 })
                 .map((repository) => repository.id))
               const actualVisibleIds = new Set(source.repositories.map((entry) => entry.repositoryId))
-              const MAX_PUBLISHED_REPOSITORIES = 2500
+              const MAX_PUBLISHED_REPOSITORIES = 5000
               if ([...actualVisibleIds].some((repositoryId) => !expectedVisibleIds.has(repositoryId))) {
                 throw new Error('Catalog contains a repository not admitted by source classification')
               }

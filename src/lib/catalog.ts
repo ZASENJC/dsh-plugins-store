@@ -524,3 +524,113 @@ export function getCatalogDefinitions() {
     validationStatuses: VALIDATION_STATUS_DEFINITIONS,
   }
 }
+
+export interface DirectoryClientEntry {
+  slug: string
+  name: string
+  fullName: string
+  description: string
+  owner: {
+    login: string
+    avatarUrl: string
+  }
+  topics: string[]
+  language: string | null
+  stars: number
+  forks: number
+  openIssues: number
+  pushedAt: string
+  category: Category
+  projectType: ProjectType
+  verified: boolean
+  validation: {
+    overall: ValidationOverall
+    label: string
+    tone: ValidationStatus['tone']
+    stages: {
+      discovery: { status: ValidationStatus['stages']['discovery']['status'] }
+      identification: { status: ValidationStatus['stages']['identification']['status'] }
+      structure: { status: ValidationStatus['stages']['structure']['status'] }
+      sandbox: { status: ValidationStatus['stages']['sandbox']['status'] }
+    }
+  }
+}
+
+export interface RankingClientEntry {
+  slug: string
+  name: string
+  fullName: string
+  description: string
+  owner: {
+    login: string
+    avatarUrl: string
+  }
+  topics: string[]
+  language: string | null
+  stars: number
+  createdAt: string
+  pushedAt: string
+  category: Category
+  projectType: ProjectType
+  starTrend: {
+    changeToday: number
+    points: StarTrend['points']
+  }
+}
+
+export function projectDirectoryClientEntries(entries: readonly CatalogEntry[]): DirectoryClientEntry[] {
+  return entries.map((entry) => ({
+    slug: entry.slug,
+    name: entry.name,
+    fullName: entry.fullName,
+    description: entry.description,
+    owner: {
+      login: entry.owner.login,
+      avatarUrl: entry.owner.avatarUrl,
+    },
+    topics: entry.topics,
+    language: entry.language,
+    stars: entry.stars,
+    forks: entry.forks,
+    openIssues: entry.openIssues,
+    pushedAt: entry.pushedAt,
+    category: entry.category,
+    projectType: entry.projectType,
+    verified: entry.verified,
+    validation: {
+      overall: entry.validation.overall,
+      label: entry.validation.label,
+      tone: entry.validation.tone,
+      stages: {
+        discovery: { status: entry.validation.stages.discovery.status },
+        identification: { status: entry.validation.stages.identification.status },
+        structure: { status: entry.validation.stages.structure.status },
+        sandbox: { status: entry.validation.stages.sandbox.status },
+      },
+    },
+  }))
+}
+
+export function projectRankingClientEntries(entries: readonly CatalogEntry[]): RankingClientEntry[] {
+  return entries.map((entry) => ({
+    slug: entry.slug,
+    name: entry.name,
+    fullName: entry.fullName,
+    description: entry.description,
+    owner: {
+      login: entry.owner.login,
+      avatarUrl: entry.owner.avatarUrl,
+    },
+    topics: entry.topics,
+    language: entry.language,
+    stars: entry.stars,
+    createdAt: entry.createdAt,
+    pushedAt: entry.pushedAt,
+    category: entry.category,
+    projectType: entry.projectType,
+    starTrend: {
+      changeToday: entry.starTrend.changeToday,
+      points: entry.starTrend.points,
+    },
+  }))
+}

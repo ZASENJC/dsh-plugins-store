@@ -410,6 +410,34 @@ export function selectSourceClassificationTargets(
   })
 }
 
+interface ArchiveRecordIndex {
+  recordsRef: readonly SourceClassificationArchiveRecord[]
+  length: number
+  byId: Map<number, SourceClassificationArchiveRecord>
+}
+
+const ARCHIVE_INDEX_CACHE = new WeakMap<SourceClassificationArchive, ArchiveRecordIndex>()
+
+function getArchiveRecordById(
+  archive: SourceClassificationArchive,
+  repositoryId: number,
+): SourceClassificationArchiveRecord | undefined {
+  let cached = ARCHIVE_INDEX_CACHE.get(archive)
+  if (!cached || cached.recordsRef !== archive.records || cached.length !== archive.records.length) {
+    const byId = new Map<number, SourceClassificationArchiveRecord>()
+    for (const record of archive.records) {
+      byId.set(record.repositoryId, record)
+    }
+    cached = {
+      recordsRef: archive.records,
+      length: archive.records.length,
+      byId,
+    }
+    ARCHIVE_INDEX_CACHE.set(archive, cached)
+  }
+  return cached.byId.get(repositoryId)
+}
+
 export function isCurrentSourceClassificationArchive(
   archive: SourceClassificationArchive | null,
 ): archive is SourceClassificationArchive {
@@ -421,7 +449,7 @@ function currentRecord(
   archive: SourceClassificationArchive | null,
 ): SourceClassificationArchiveRecord | undefined {
   if (!isCurrentSourceClassificationArchive(archive)) return undefined
-  const record = archive.records.find(({ repositoryId }) => repositoryId === repository.repositoryId)
+  const record = getArchiveRecordById(archive, repository.repositoryId)
   return record?.sourcePushedAt === repository.pushedAt ? record : undefined
 }
 
@@ -562,7 +590,7 @@ export function isCatalogVisibleByArchive(
   archive: SourceClassificationArchive | null,
 ): boolean {
   if (!isCurrentSourceClassificationArchive(archive)) return false
-  const record = archive.records.find(({ repositoryId }) => repositoryId === repository.repositoryId)
+  const record = getArchiveRecordById(archive, repository.repositoryId)
   return record?.fullName.toLowerCase() === repository.fullName.toLowerCase()
     && record.disposition === 'include'
     && record.classification?.dshRelevance === 'recognized'

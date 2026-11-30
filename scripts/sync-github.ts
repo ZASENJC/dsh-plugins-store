@@ -35,8 +35,9 @@ import {
 const SEARCH_URL = 'https://api.github.com/search/repositories'
 const API_URL = 'https://api.github.com'
 const VERIFY_REPOSITORY = 'qing3a/dsh-plugin-verify'
-const README_CONCURRENCY = 8
+const README_CONCURRENCY = 24
 const README_TIMEOUT_MS = 12_000
+const RAW_README_TIMEOUT_MS = 8_000
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outputPath = resolve(root, 'src/data/catalog.json')
 const classificationArchivePath = resolve(
@@ -147,46 +148,105 @@ function canHaveInstallReference(
   }, sourceClassification)
 }
 
-async function fetchRawReadme(repository: GitHubRepository): Promise<string | null> {
+async function fetchRawReadme(
+  repository: GitHubRepository,
+  dependencies: GitHubFetchDependencies = {},
+): Promise<string | null> {
+  const { fetchImpl, timeoutSignal } = resolveGitHubFetch(dependencies)
   const repositoryPath = repository.full_name.split('/').map(encodeURIComponent).join('/')
   const branch = encodeURIComponent(repository.default_branch || 'main')
-  for (const filename of ['README.md', 'README', 'readme.md']) {
+  for (const filename of ['README.md', 'readme.md', 'README']) {
     try {
-      const response = await fetch(
+      const response = await fetchImpl(
         `https://raw.githubusercontent.com/${repositoryPath}/${branch}/${filename}`,
-        { signal: AbortSignal.timeout(README_TIMEOUT_MS) },
+        { signal: timeoutSignal(RAW_README_TIMEOUT_MS) },
       )
       if (response.ok) return response.text()
+      // Only fall back to alternate filenames when the exact path is absent.
+      if (response.status !== 404) return null
     } catch {
       // README evidence is best-effort and must never block catalog publication.
+      return null
     }
   }
   return null
 }
 
-async function fetchInstallReferences(
+export interface InstallReferenceReuseCandidate {
+  repositoryId: number
+  fullName: string
+  pushedAt: string
+  classificationSource: 'topics' | 'source'
+  validation: {
+    overall: string
+    sourceSha: string | null
+  }
+  install?: InstallReference
+}
+
+export function canReusePreviousInstallReference(
+  previous: InstallReferenceReuseCandidate | undefined,
+  current: InstallReferenceReuseCandidate,
+): boolean {
+  if (!previous) return false
+  if (previous.pushedAt !== current.pushedAt) return false
+  if (previous.fullName.toLowerCase() !== current.fullName.toLowerCase()) return false
+  if (previous.classificationSource !== 'source' || current.classificationSource !== 'source') return false
+  if (previous.install === undefined) return true
+  return previous.validation.overall === current.validation.overall
+    && previous.validation.sourceSha === current.validation.sourceSha
+}
+
+export interface FetchInstallReferencesResult {
+  references: ReadonlyMap<number, InstallReference>
+  reusedCount: number
+  fetchedCount: number
+}
+
+export async function fetchInstallReferences(
   repositories: GitHubRepository[],
   classificationArchive: SourceClassificationArchive | null,
-): Promise<ReadonlyMap<number, InstallReference>> {
-  const candidates = repositories.filter((repository) => (
+  previousById: ReadonlyMap<number, InstallReferenceReuseCandidate> = new Map(),
+  currentById: ReadonlyMap<number, InstallReferenceReuseCandidate> = new Map(),
+  dependencies: GitHubFetchDependencies = {},
+): Promise<FetchInstallReferencesResult> {
+  const eligible = repositories.filter((repository) => (
     canHaveInstallReference(repository, classificationArchive)
   ))
   const references = new Map<number, InstallReference>()
+  const toFetch: GitHubRepository[] = []
+  let reusedCount = 0
+
+  for (const repository of eligible) {
+    const previous = previousById.get(repository.id)
+    const current = currentById.get(repository.id)
+    if (current && canReusePreviousInstallReference(previous, current)) {
+      reusedCount += 1
+      if (previous?.install) references.set(repository.id, previous.install)
+      continue
+    }
+    toFetch.push(repository)
+  }
+
   let cursor = 0
 
   async function worker() {
-    while (cursor < candidates.length) {
-      const repository = candidates[cursor]
+    while (cursor < toFetch.length) {
+      const repository = toFetch[cursor]
       cursor += 1
-      const readme = await fetchRawReadme(repository)
+      const readme = await fetchRawReadme(repository, dependencies)
       if (readme === null) continue
       const reference = extractInstallReference(readme)
       if (reference.status !== 'unrecognized') references.set(repository.id, reference)
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(README_CONCURRENCY, candidates.length) }, () => worker()))
-  return references
+  await Promise.all(Array.from({ length: Math.min(README_CONCURRENCY, toFetch.length) }, () => worker()))
+  return {
+    references,
+    reusedCount,
+    fetchedCount: toFetch.length,
+  }
 }
 
 export async function fetchPage(
@@ -291,20 +351,48 @@ async function sync() {
   const validationRecords = validationRecordsFromArchive(currentClassificationArchive)
   const verifiedRepositoryNames = await readHistoricalVerifiedRepositoryNames()
   const catalogRepositories = filterCatalogRepositoriesByArchive(allRepositories, currentClassificationArchive)
-  const installReferences = currentClassificationArchive === null
-    ? new Map<number, InstallReference>()
-    : await fetchInstallReferences(catalogRepositories, currentClassificationArchive)
   const generatedAt = new Date().toISOString()
-  const refreshedCatalog = buildCatalog(
+  // Pre-select the bounded publication set before fetching READMEs so sync
+  // never downloads tens of thousands of READMEs that will be trimmed anyway.
+  const preselectedCatalog = buildCatalog(
     catalogRepositories,
     generatedAt,
     reportedByGitHub,
     verifiedRepositoryNames,
     validationRecords,
-    installReferences,
+    new Map(),
     currentClassificationArchive,
     previousCatalog,
   )
+  const selectedIds = new Set(preselectedCatalog.repositories.map(({ repositoryId }) => repositoryId))
+  const selectedRepositories = catalogRepositories.filter((repository) => selectedIds.has(repository.id))
+  const previousById = new Map(
+    (previousCatalog?.repositories ?? []).map((entry) => [entry.repositoryId, entry]),
+  )
+  const currentById = new Map(
+    preselectedCatalog.repositories.map((entry) => [entry.repositoryId, entry]),
+  )
+  const installFetch = currentClassificationArchive === null
+    ? { references: new Map<number, InstallReference>(), reusedCount: 0, fetchedCount: 0 }
+    : await fetchInstallReferences(
+      selectedRepositories,
+      currentClassificationArchive,
+      previousById,
+      currentById,
+    )
+  const installReferences = installFetch.references
+  const refreshedCatalog = installReferences.size === 0
+    ? preselectedCatalog
+    : buildCatalog(
+      selectedRepositories,
+      generatedAt,
+      reportedByGitHub,
+      verifiedRepositoryNames,
+      validationRecords,
+      installReferences,
+      currentClassificationArchive,
+      previousCatalog,
+    )
   const catalog = limitPublishedCatalog(
     currentClassificationArchive === null && previousCatalog !== null
       ? previousCatalog
@@ -326,7 +414,7 @@ async function sync() {
 
   console.log(`Verified 有效收录 ${verifiedRepositoryNames.size} 个仓库；站内覆盖 ${VERIFIED_REPOSITORY_OVERRIDES.size} 个；商店匹配 ${catalog.stats.verified} 个`)
   console.log(`验证状态文件匹配 ${validationRecords.size} 个仓库；当前完整验证 ${catalog.stats.validationStatuses.verified ?? 0} 个`)
-  console.log(`README 安装特征匹配 ${installReferences.size} 个仓库；失败或无明确命令不影响目录同步`)
+  console.log(`README 安装特征匹配 ${installReferences.size} 个仓库（复用缓存 ${installFetch.reusedCount} 个，实时抓取 ${installFetch.fetchedCount} 个）；失败或无明确命令不影响目录同步`)
   const archiveState = currentClassificationArchive
     ? '已应用'
     : previousCatalog

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { fetchPage, fetchRenderedReadme } from './sync-github'
+import { SOURCE_CLASSIFIER_VERSION } from '../src/lib/source-classification'
+import type { SourceClassificationArchive } from '../src/lib/source-classification-archive'
+import {
+  canReusePreviousInstallReference,
+  fetchInstallReferences,
+  fetchPage,
+  fetchRenderedReadme,
+} from './sync-github'
 
 const searchPage = {
   total_count: 1,
@@ -410,5 +417,154 @@ describe('rendered README fetch', () => {
     expect(response.status).toBe(404)
     expect(client.calls).toHaveLength(1)
     expect(client.sleeps).toEqual([])
+  })
+})
+
+describe('incremental install reference fetch', () => {
+  const archive: SourceClassificationArchive = {
+    schemaVersion: 1,
+    generatedAt: '2026-11-30T00:00:00Z',
+    mode: 'incremental',
+    classifierVersion: SOURCE_CLASSIFIER_VERSION,
+    records: [101, 102, 103].map((repositoryId) => ({
+      repositoryId,
+      fullName: `owner/plugin-${repositoryId}`,
+      sourcePushedAt: '2026-11-29T00:00:00Z',
+      sourceSha: 'a'.repeat(40),
+      disposition: 'include',
+      classification: {
+        sourceSha: 'a'.repeat(40),
+        classifierVersion: SOURCE_CLASSIFIER_VERSION,
+        dshRelevance: 'recognized',
+        relevanceSignals: ['package.json:dsh'],
+        projectType: 'plugin',
+        category: 'development',
+        categories: ['development'],
+        matchedSignals: ['package.json:dsh'],
+        typeConfidence: 'high',
+        categoryConfidence: 'high',
+        confidence: 'high',
+      },
+    })),
+  }
+
+  const makeRepo = (id: number, pushedAt = '2026-11-29T00:00:00Z') => ({
+    id,
+    name: `plugin-${id}`,
+    full_name: `owner/plugin-${id}`,
+    owner: { login: 'owner', avatar_url: 'https://example.com/a.png' },
+    html_url: `https://github.com/owner/plugin-${id}`,
+    description: 'DSH plugin',
+    fork: false,
+    created_at: '2026-11-01T00:00:00Z',
+    updated_at: pushedAt,
+    pushed_at: pushedAt,
+    homepage: null,
+    size: 10,
+    stargazers_count: 10,
+    forks_count: 0,
+    open_issues_count: 0,
+    language: 'TypeScript',
+    archived: false,
+    license: null,
+    topics: ['dsh-plugin', 'deepseek-harness'],
+    default_branch: 'main',
+  })
+
+  it('reuses cached install references when pushed_at, repository name, and validation binding match', async () => {
+    const cachedInstall = {
+      status: 'recognized' as const,
+      candidate: {
+        source: 'github' as const,
+        target: 'owner/plugin-101',
+        action: 'add' as const,
+        specifier: 'github:owner/plugin-101',
+        command: 'dsh plugin --profile web add github:owner/plugin-101',
+        args: ['plugin', '--profile', 'web', 'add', 'github:owner/plugin-101'],
+        executable: true,
+        evidence: { source: 'readme' as const, pattern: 'dsh-plugin-add' as const, heading: 'Install' },
+      },
+      candidates: [],
+    }
+    const previousById = new Map([
+      [101, {
+        repositoryId: 101,
+        fullName: 'owner/plugin-101',
+        pushedAt: '2026-11-29T00:00:00Z',
+        classificationSource: 'source' as const,
+        validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+        install: cachedInstall,
+      }],
+      [102, {
+        repositoryId: 102,
+        fullName: 'owner/plugin-102',
+        pushedAt: '2026-11-29T00:00:00Z',
+        classificationSource: 'source' as const,
+        validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+      }],
+    ])
+    const currentById = new Map([
+      [101, {
+        repositoryId: 101,
+        fullName: 'owner/plugin-101',
+        pushedAt: '2026-11-29T00:00:00Z',
+        classificationSource: 'source' as const,
+        validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+      }],
+      [102, {
+        repositoryId: 102,
+        fullName: 'owner/plugin-102',
+        pushedAt: '2026-11-29T00:00:00Z',
+        classificationSource: 'source' as const,
+        validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+      }],
+      [103, {
+        repositoryId: 103,
+        fullName: 'owner/plugin-103',
+        pushedAt: '2026-11-29T00:00:00Z',
+        classificationSource: 'source' as const,
+        validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+      }],
+    ])
+    const client = scriptedGitHub([
+      new Response('## Install\n```sh\ndsh plugin --profile web add github:owner/plugin-103\n```', { status: 200 }),
+    ])
+
+    const result = await fetchInstallReferences(
+      [makeRepo(101), makeRepo(102), makeRepo(103)],
+      archive,
+      previousById,
+      currentById,
+      client.dependencies,
+    )
+
+    expect(result.reusedCount).toBe(2)
+    expect(result.fetchedCount).toBe(1)
+    expect(client.calls).toHaveLength(1)
+    expect(client.calls[0]?.url).toContain('owner/plugin-103/main/README.md')
+    expect(result.references.get(101)).toEqual(cachedInstall)
+    expect(result.references.has(102)).toBe(false)
+    expect(result.references.get(103)?.status).toBe('recognized')
+  })
+
+  it('invalidates cached install references when validation state or source SHA changes', () => {
+    const base = {
+      repositoryId: 101,
+      fullName: 'owner/plugin-101',
+      pushedAt: '2026-11-29T00:00:00Z',
+      classificationSource: 'source' as const,
+      validation: { overall: 'verified', sourceSha: 'a'.repeat(40) },
+      install: { status: 'recognized' as const, candidates: [] },
+    }
+
+    expect(canReusePreviousInstallReference(base, base)).toBe(true)
+    expect(canReusePreviousInstallReference(base, {
+      ...base,
+      validation: { overall: 'expired', sourceSha: 'a'.repeat(40) },
+    })).toBe(false)
+    expect(canReusePreviousInstallReference(base, {
+      ...base,
+      pushedAt: '2026-11-30T00:00:00Z',
+    })).toBe(false)
   })
 })

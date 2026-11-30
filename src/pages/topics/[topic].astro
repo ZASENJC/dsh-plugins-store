@@ -5,10 +5,11 @@ import ProjectCard from '../../components/ProjectCard.astro'
 import BaseLayout from '../../layouts/BaseLayout.astro'
 import { sortCatalogEntries, type Catalog, type CatalogEntry } from '../../lib/catalog'
 import { catalogData } from '../../lib/catalog-data'
-import { selectPublishedTopics } from '../../lib/publication-budget'
+import { MAX_TOPIC_PAGE_ITEMS, selectPublishedTopics } from '../../lib/publication-budget'
 
 interface Props {
   topic: string
+  totalCount: number
   repositories: CatalogEntry[]
 }
 
@@ -16,19 +17,25 @@ export function getStaticPaths() {
   const catalog = catalogData as Catalog
   const topics = selectPublishedTopics(catalog.repositories)
 
-  return topics.map((topic) => ({
-    params: { topic },
-    props: {
-      topic,
-      repositories: sortCatalogEntries(
-        catalog.repositories.filter((repository) => repository.topics.includes(topic)),
-        'recommended',
-      ),
-    },
-  }))
+  return topics.map((topic) => {
+    const matched = sortCatalogEntries(
+      catalog.repositories.filter((repository) => repository.topics.includes(topic)),
+      'recommended',
+      catalog.generatedAt,
+    )
+    return {
+      params: { topic },
+      props: {
+        topic,
+        totalCount: matched.length,
+        repositories: matched.slice(0, MAX_TOPIC_PAGE_ITEMS),
+      },
+    }
+  })
 }
 
-const { topic, repositories } = Astro.props as Props
+const { topic, totalCount, repositories } = Astro.props as Props
+const isTruncated = totalCount > repositories.length
 const baseUrl = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`
 ---
 
@@ -50,7 +57,7 @@ const baseUrl = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`
           <h1><Tag size={30} stroke-width={1.4} /> {topic}</h1>
         </div>
         <p>
-          <strong>{repositories.length}</strong>
+          <strong>{totalCount}</strong>
           <span data-i18n="topic.containsSuffix">个项目包含此标签</span>
         </p>
       </div>
@@ -60,12 +67,26 @@ const baseUrl = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`
   <section class="topic-results">
     <div class="container">
       <div class="results-head">
-        <p data-i18n="topic.count" data-i18n-param-count={repositories.length}>{repositories.length} 个项目</p>
+        <p data-i18n="topic.count" data-i18n-param-count={totalCount}>{totalCount} 个项目</p>
         <p><i></i> <span data-i18n="topic.exact">GitHub Topic 精确匹配</span></p>
       </div>
       <div class="project-grid">
         {repositories.map((repository) => <ProjectCard repository={repository} />)}
       </div>
+      {isTruncated && (
+        <div class="topic-overflow">
+          <p
+            data-i18n="topic.showingTop"
+            data-i18n-param-shown={repositories.length}
+            data-i18n-param-total={totalCount}
+          >
+            当前展示前 {repositories.length} 个代表项目（共 {totalCount} 个）。
+          </p>
+          <a class="outline-button" href={`${baseUrl}?q=${encodeURIComponent(topic)}`} data-i18n="topic.viewAllInCatalog">
+            在目录中检索全部
+          </a>
+        </div>
+      )}
     </div>
   </section>
 </BaseLayout>
@@ -168,6 +189,23 @@ const baseUrl = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
+  }
+
+  .topic-overflow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 28px;
+    border-top: 1px solid var(--hairline);
+    padding-top: 24px;
+    color: var(--mute);
+    font-size: 13px;
+  }
+
+  .topic-overflow p {
+    margin: 0;
   }
 
   @media (max-width: 1023px) {

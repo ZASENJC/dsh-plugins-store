@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildHistoricalDatePartitions,
   buildSearchQuery,
   fetchAllSearchRepositories,
   filterEligibleRepositories,
@@ -241,5 +242,14 @@ describe('GitHub catalog discovery filter', () => {
     expect(new Set(result.repositories.map(({ id }) => id))).toEqual(
       new Set([1, 2, 3, 4, 5, 6, 7]),
     )
+  })
+
+  it('bounds default historical partitions to current date windows instead of empty future decades', () => {
+    const partitions = buildHistoricalDatePartitions('2008-01-01', '2026-11-30')
+
+    expect(partitions[0]).toEqual({ createdStart: '2008-01-01', createdEnd: '2025-12-31' })
+    expect(partitions.at(-1)).toEqual({ createdStart: '2026-11-01', createdEnd: '2026-11-30' })
+    expect(partitions.some((partition) => (partition.createdEnd ?? '') > '2026-11-30')).toBe(false)
+    expect(partitions).toHaveLength(7)
   })
 })

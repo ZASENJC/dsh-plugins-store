@@ -10,6 +10,8 @@ import {
   getEmptyCatalog,
   hydrateCatalogValidation,
   mixRecommendedEntries,
+  projectDirectoryClientEntries,
+  projectRankingClientEntries,
   sortCatalogEntries,
 } from './catalog'
 import { MAX_PUBLISHED_REPOSITORIES } from './publication-budget'
@@ -794,5 +796,40 @@ dsh plugin --profile web add github:PlutoKeating/dsh-lark-bot
     expect(capped.repositories).toHaveLength(MAX_PUBLISHED_REPOSITORIES)
     expect(capped.stats.fetched).toBe(MAX_PUBLISHED_REPOSITORIES)
     expect(capped.stats.reportedByGitHub).toBe(8)
+  })
+
+  it('projects compact client payloads without leaking heavy server-only fields into HTML', () => {
+    const entry = createCatalogEntry(githubRepository)
+    const [directoryItem] = projectDirectoryClientEntries([entry])
+    const [rankingItem] = projectRankingClientEntries([entry])
+
+    expect(directoryItem).toMatchObject({
+      slug: entry.slug,
+      name: entry.name,
+      fullName: entry.fullName,
+      category: entry.category,
+      projectType: entry.projectType,
+      verified: entry.verified,
+      validation: {
+        overall: entry.validation.overall,
+        label: entry.validation.label,
+        tone: entry.validation.tone,
+      },
+    })
+    expect('starTrend' in directoryItem).toBe(false)
+    expect('classificationSignals' in directoryItem).toBe(false)
+    expect('sourceSha' in directoryItem.validation).toBe(false)
+
+    expect(rankingItem).toMatchObject({
+      slug: entry.slug,
+      stars: entry.stars,
+      createdAt: entry.createdAt,
+      pushedAt: entry.pushedAt,
+      starTrend: {
+        changeToday: entry.starTrend.changeToday,
+        points: entry.starTrend.points,
+      },
+    })
+    expect('validation' in rankingItem).toBe(false)
   })
 })

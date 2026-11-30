@@ -20,14 +20,21 @@ export const PUBLISH_COMPRESSED_BUDGET_BYTES = Math.floor(DEPLOY_MAX_ARCHIVE_BYT
 export const PUBLISH_EXTRACTED_BUDGET_BYTES = Math.floor(DEPLOY_MAX_EXTRACTED_BYTES * 0.75)
 export const PUBLISH_FILE_BUDGET = 6_000
 
-export const MAX_PUBLISHED_REPOSITORIES = 2_500
+export const MAX_PUBLISHED_REPOSITORIES = 5_000
 export const MAX_PUBLISHED_TOPICS = 400
+export const MAX_TOPIC_PAGE_ITEMS = 120
+export const DISCOVERY_PUBLICATION_RATIO = 0.15
+const DISCOVERY_RESERVE_MIN_LIMIT = 20
 
 export interface PublicationRankInput {
   repositoryId: number
   stars: number
   pushedAt: string
   verified: boolean
+  validationOverall?: string
+  validation?: {
+    overall?: string
+  }
 }
 
 export interface PublishTreeMeasurement {
@@ -41,12 +48,29 @@ function normalizeLimit(limit: number | undefined, fallback: number): number {
   return Math.floor(limit)
 }
 
-export function comparePublicationRank(
+function resolveValidationOverall(entry: PublicationRankInput): string | undefined {
+  return entry.validationOverall ?? entry.validation?.overall
+}
+
+function discoveryQualityTier(entry: PublicationRankInput): number {
+  const overall = resolveValidationOverall(entry)
+  if (overall === 'security-review') return 0
+  if (
+    overall === 'check-failed'
+    || overall === 'sandbox-failed'
+    || overall === 'unrecognized'
+    || overall === 'not-applicable'
+  ) {
+    return 1
+  }
+  if (overall === 'expired') return 3
+  return 2
+}
+
+function compareByPopularityAndFreshness(
   left: PublicationRankInput,
   right: PublicationRankInput,
 ): number {
-  const verifiedDelta = Number(right.verified) - Number(left.verified)
-  if (verifiedDelta !== 0) return verifiedDelta
   const starDelta = right.stars - left.stars
   if (starDelta !== 0) return starDelta
   const leftPushed = Date.parse(left.pushedAt)
@@ -57,12 +81,89 @@ export function comparePublicationRank(
   return left.repositoryId - right.repositoryId
 }
 
+function compareHealthyDiscovery(
+  left: PublicationRankInput,
+  right: PublicationRankInput,
+): number {
+  const starDelta = right.stars - left.stars
+  if (starDelta !== 0) return starDelta
+  const tierDelta = discoveryQualityTier(right) - discoveryQualityTier(left)
+  if (tierDelta !== 0) return tierDelta
+  return compareByPopularityAndFreshness(left, right)
+}
+
+function compareFallbackDiscovery(
+  left: PublicationRankInput,
+  right: PublicationRankInput,
+): number {
+  const tierDelta = discoveryQualityTier(right) - discoveryQualityTier(left)
+  if (tierDelta !== 0) return tierDelta
+  return compareByPopularityAndFreshness(left, right)
+}
+
+export function comparePublicationRank(
+  left: PublicationRankInput,
+  right: PublicationRankInput,
+): number {
+  const verifiedDelta = Number(right.verified) - Number(left.verified)
+  if (verifiedDelta !== 0) return verifiedDelta
+  if (!left.verified && !right.verified) {
+    const leftTier = discoveryQualityTier(left)
+    const rightTier = discoveryQualityTier(right)
+    const leftHealthy = leftTier >= 2 ? 1 : 0
+    const rightHealthy = rightTier >= 2 ? 1 : 0
+    if (rightHealthy !== leftHealthy) return rightHealthy - leftHealthy
+    if (leftHealthy === 0 && rightTier !== leftTier) return rightTier - leftTier
+  }
+  return compareByPopularityAndFreshness(left, right)
+}
+
 export function selectPublishedByRank<T extends PublicationRankInput>(
   entries: readonly T[],
   limit = MAX_PUBLISHED_REPOSITORIES,
 ): T[] {
   const max = normalizeLimit(limit, MAX_PUBLISHED_REPOSITORIES)
-  return [...entries].sort(comparePublicationRank).slice(0, max)
+  if (max === 0 || entries.length === 0) return []
+  if (entries.length <= max || max < DISCOVERY_RESERVE_MIN_LIMIT) {
+    return [...entries].sort(comparePublicationRank).slice(0, max)
+  }
+
+  const verifiedPool: T[] = []
+  const healthyDiscoveryPool: T[] = []
+  const fallbackDiscoveryPool: T[] = []
+
+  for (const entry of entries) {
+    if (entry.verified) {
+      verifiedPool.push(entry)
+    } else if (discoveryQualityTier(entry) >= 2) {
+      healthyDiscoveryPool.push(entry)
+    } else {
+      fallbackDiscoveryPool.push(entry)
+    }
+  }
+
+  verifiedPool.sort(compareByPopularityAndFreshness)
+  healthyDiscoveryPool.sort(compareHealthyDiscovery)
+  fallbackDiscoveryPool.sort(compareFallbackDiscovery)
+
+  // Reserve a bounded slice for high-star newly updated (expired) or pending
+  // discovery projects so active repositories do not vanish whenever verified
+  // count exceeds the publication ceiling. Failed or quarantined entries never
+  // displace verified entries.
+  const discoveryReserve = Math.floor(max * DISCOVERY_PUBLICATION_RATIO)
+  const reservedDiscovery = healthyDiscoveryPool.slice(0, discoveryReserve)
+  const remainingDiscovery = healthyDiscoveryPool.slice(reservedDiscovery.length)
+  const selectedVerified = verifiedPool.slice(0, Math.max(0, max - reservedDiscovery.length))
+
+  const selected: T[] = [...selectedVerified, ...reservedDiscovery]
+  if (selected.length < max && remainingDiscovery.length > 0) {
+    selected.push(...remainingDiscovery.slice(0, max - selected.length))
+  }
+  if (selected.length < max && fallbackDiscoveryPool.length > 0) {
+    selected.push(...fallbackDiscoveryPool.slice(0, max - selected.length))
+  }
+
+  return selected.sort(comparePublicationRank)
 }
 
 export function selectPublishedTopics(

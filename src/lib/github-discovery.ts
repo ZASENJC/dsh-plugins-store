@@ -12,8 +12,8 @@ export const MAX_RESULTS_PER_QUERY = 1_000
 
 const DEFAULT_MAX_ATTEMPTS = 3
 const HISTORICAL_DATE_START = '2008-01-01'
-const HISTORICAL_DATE_END = '2100-12-31'
-const INITIAL_DATE_PARTITION_YEARS = 20
+const ECOSYSTEM_EPOCH_YEAR = 2026
+const RECENT_PARTITION_MONTHS = 2
 
 export interface SearchPartition {
   createdStart?: string
@@ -127,23 +127,51 @@ function splitStarsPartition(partition: SearchPartition): [SearchPartition, Sear
   ]
 }
 
-function buildHistoricalDatePartitions(
+function defaultHistoricalDateEnd(now = new Date()): string {
+  const tomorrowUtc = new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+  )).toISOString().slice(0, 10)
+  return tomorrowUtc >= `${ECOSYSTEM_EPOCH_YEAR}-01-01` ? tomorrowUtc : `${ECOSYSTEM_EPOCH_YEAR}-12-31`
+}
+
+function monthEndDate(year: number, month: number): string {
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)
+}
+
+export function buildHistoricalDatePartitions(
   startDate = HISTORICAL_DATE_START,
-  endDate = HISTORICAL_DATE_END,
+  endDate = defaultHistoricalDateEnd(),
 ): SearchPartition[] {
   const startYear = Number(startDate.slice(0, 4))
   const endYear = Number(endDate.slice(0, 4))
-  if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear > endYear) {
+  if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear > endYear || startDate > endDate) {
     throw new Error(`GitHub Search 日期分片范围无效：${startDate}..${endDate}`)
   }
 
   const partitions: SearchPartition[] = []
-  for (let year = startYear; year <= endYear; year += INITIAL_DATE_PARTITION_YEARS) {
-    const lastYear = Math.min(year + INITIAL_DATE_PARTITION_YEARS - 1, endYear)
+  const preEpochEnd = `${ECOSYSTEM_EPOCH_YEAR - 1}-12-31`
+  if (startDate <= preEpochEnd) {
     partitions.push({
-      createdStart: year === startYear ? startDate : `${year}-01-01`,
-      createdEnd: lastYear === endYear ? endDate : `${lastYear}-12-31`,
+      createdStart: startDate,
+      createdEnd: endDate < preEpochEnd ? endDate : preEpochEnd,
     })
+  }
+
+  const activeStartYear = Math.max(startYear, ECOSYSTEM_EPOCH_YEAR)
+  for (let year = activeStartYear; year <= endYear; year += 1) {
+    for (let month = 1; month <= 12; month += RECENT_PARTITION_MONTHS) {
+      const chunkStart = `${year}-${String(month).padStart(2, '0')}-01`
+      const chunkEnd = monthEndDate(year, Math.min(12, month + RECENT_PARTITION_MONTHS - 1))
+      const clampedStart = chunkStart < startDate ? startDate : chunkStart
+      const clampedEnd = chunkEnd > endDate ? endDate : chunkEnd
+      if (clampedStart > clampedEnd) continue
+      partitions.push({
+        createdStart: clampedStart,
+        createdEnd: clampedEnd,
+      })
+    }
   }
   return partitions
 }

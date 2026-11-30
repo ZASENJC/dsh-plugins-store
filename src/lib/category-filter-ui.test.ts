@@ -58,4 +58,13 @@ describe('homepage category filter', () => {
     expect(rankingListItemSource).not.toContain('data-field="project-type"')
     expect(rankingListItemSource).not.toContain('getProjectTypeLabel')
   })
+
+  it('provides pill-based sort controls, multi-token search, and live category counts on catalog pages', () => {
+    expect(homepageSource).toContain('data-filter-group="sort"')
+    expect(homepageSource).toContain('id="sort-filter"')
+    expect(homepageSource).toContain('data-sort={option.id}')
+    expect(homepageSource).toContain('const scoreSearchRelevance =')
+    expect(homepageSource).toContain('const updateDynamicCategoryCounts =')
+    expect(homepageSource).toContain('id="inline-clear-filters"')
+  })
 })

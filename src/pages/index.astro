@@ -6,7 +6,13 @@ import DeepSeekGridMark from '../components/DeepSeekGridMark.astro'
 import ProjectCard from '../components/ProjectCard.astro'
 import RankingListItem from '../components/RankingListItem.astro'
 import BaseLayout from '../layouts/BaseLayout.astro'
-import { sortCatalogEntries, type Catalog } from '../lib/catalog'
+import {
+  projectDirectoryClientEntries,
+  projectRankingClientEntries,
+  sortCatalogEntries,
+  type Catalog,
+  type CatalogSort,
+} from '../lib/catalog'
 import { catalogData } from '../lib/catalog-data'
 import { CATEGORIES, PROJECT_TYPES } from '../lib/classification'
 import { buildHomepageStructuredData } from '../lib/seo'
@@ -42,7 +48,17 @@ const generatedDate = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 }).format(new Date(catalog.generatedAt))
-const serializedCatalog = JSON.stringify(catalog.repositories).replace(/</g, '\\u003c')
+const serializedCatalog = JSON.stringify(
+  isRankingPage
+    ? projectRankingClientEntries(catalog.repositories)
+    : projectDirectoryClientEntries(catalog.repositories),
+).replace(/</g, '\\u003c')
+const catalogSortOptions: ReadonlyArray<{ id: CatalogSort; label: string }> = [
+  { id: 'recommended', label: '综合推荐' },
+  { id: 'stars', label: '最多 Star' },
+  { id: 'updated', label: '最近更新' },
+  { id: 'name', label: '名称排序' },
+]
 const serializedCategories = JSON.stringify(CATEGORIES).replace(/</g, '\\u003c')
 const serializedTypes = JSON.stringify(PROJECT_TYPES).replace(/</g, '\\u003c')
 const serializedValidationStatuses = JSON.stringify(VALIDATION_STATUS_DEFINITIONS).replace(/</g, '\\u003c')
@@ -272,6 +288,24 @@ const pageTitleKey = isVerifiedPage
                 </div>
               </div>
             )}
+
+            {!isRankingPage && (
+              <div class="filter-group" data-filter-group="sort">
+                <span class="filter-group__title" id="sort-filter-label" data-i18n="home.sort">排序方式</span>
+                <div class="filter-group__options" id="sort-filter" role="group" aria-labelledby="sort-filter-label">
+                  {catalogSortOptions.map((option, index) => (
+                    <button
+                      class:list={{ 'category-filter': true, 'is-active': index === 0 }}
+                      type="button"
+                      data-sort={option.id}
+                      aria-pressed={index === 0}
+                    >
+                      <span class="category-filter__label" data-i18n={`sort.${option.id}`}>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <button
             id="category-filter-toggle"
@@ -294,7 +328,16 @@ const pageTitleKey = isVerifiedPage
     <section class="catalog-results" id="ranking-content">
       <div class="container">
         <div class="results-head">
-          <p id="ranking-result-count">{catalog.stats.fetched} 个项目</p>
+          <div class="results-head__meta">
+            <p id="ranking-result-count">{catalog.stats.fetched} 个项目</p>
+            <button
+              class="inline-reset-button"
+              id="ranking-inline-clear-filters"
+              type="button"
+              data-i18n="home.clearFilters"
+              hidden
+            >清除筛选</button>
+          </div>
           <p><i></i> <span data-i18n="ranking.snapshotNote">每 30 分钟刷新 · 每日 00:00（北京时间）重新计数</span></p>
         </div>
 
@@ -329,7 +372,16 @@ const pageTitleKey = isVerifiedPage
     <section class="catalog-results">
       <div class="container">
         <div class="results-head">
-          <p id="result-count">{initialResultCount} 个项目</p>
+          <div class="results-head__meta">
+            <p id="result-count">{initialResultCount} 个项目</p>
+            <button
+              class="inline-reset-button"
+              id="inline-clear-filters"
+              type="button"
+              data-i18n="home.clearFilters"
+              hidden
+            >清除筛选</button>
+          </div>
           <p><i></i> <span data-i18n="home.synced">标识随目录同步刷新</span></p>
         </div>
 
@@ -466,6 +518,7 @@ const pageTitleKey = isVerifiedPage
     const categoryById = new Map(categories.map((category) => [category.id, category]))
     const typeById = new Map(projectTypes.map((type) => [type.id, type]))
     const validationStatusIds = new Set(validationStatuses.map((status) => status.id))
+    const sortIds = new Set(['recommended', 'stars', 'updated', 'name'])
     const grid = document.getElementById('project-grid')
     const sourceCard = document.getElementById('project-card-template').content
       .querySelector('[data-project-card]').cloneNode(true)
@@ -473,19 +526,38 @@ const pageTitleKey = isVerifiedPage
     const typeFilter = document.getElementById('type-filter')
     const categoryFilter = document.getElementById('category-filter')
     const validationFilter = document.getElementById('validation-filter')
+    const sortFilter = document.getElementById('sort-filter')
     const categoryFilterPanel = document.querySelector('[data-category-filter-panel]')
     const categoryFilterToggle = document.getElementById('category-filter-toggle')
     const resultCount = document.getElementById('result-count')
+    const inlineClearFilters = document.getElementById('inline-clear-filters')
     const loadMore = document.getElementById('load-more')
     const remainingCount = document.getElementById('remaining-count')
     const emptyState = document.getElementById('empty-state')
     const clearFilters = document.getElementById('clear-filters')
     const pageSize = 24
-    const catalogFilterParamNames = ['q', 'category', 'type', 'validation']
+    const catalogFilterParamNames = ['q', 'category', 'type', 'validation', 'sort']
     let selectedValidation = isVerifiedPage ? 'verified' : 'all'
     let selectedType = 'all'
     let selectedCategory = 'all'
+    let selectedSort = 'recommended'
     let visibleCount = pageSize
+    let searchDebounceTimer = 0
+
+    for (const repository of repositories) {
+      repository._name = repository.name.toLocaleLowerCase('zh-CN')
+      repository._fullName = repository.fullName.toLocaleLowerCase('zh-CN')
+      repository._topics = repository.topics.join(' ').toLocaleLowerCase('zh-CN')
+      repository._search = [
+        repository.name,
+        repository.fullName,
+        repository.description,
+        repository.language || '',
+        ...repository.topics,
+      ].join(' ').toLocaleLowerCase('zh-CN')
+      const pushedAtMs = Date.parse(repository.pushedAt)
+      repository._pushedAtMs = Number.isFinite(pushedAtMs) ? pushedAtMs : 0
+    }
 
     const t = (key, params = {}, fallback = key) => window.dshI18n?.t(key, params) ?? fallback
 
@@ -536,6 +608,7 @@ const pageTitleKey = isVerifiedPage
       if (selectedCategory !== 'all') params.set('category', selectedCategory)
       if (selectedType !== 'all') params.set('type', selectedType)
       if (isVerifiedPage && selectedValidation !== 'verified') params.set('validation', selectedValidation)
+      if (selectedSort !== 'recommended') params.set('sort', selectedSort)
       return params
     }
 
@@ -580,15 +653,8 @@ const pageTitleKey = isVerifiedPage
       const category = categoryById.get(repository.category)
       const detailSearch = getCatalogDetailSearch()
       const detailUrl = `${baseUrl}plugins/${repository.slug}${detailSearch}`
-      const searchable = [
-        repository.name,
-        repository.fullName,
-        repository.description,
-        repository.language || '',
-        ...repository.topics,
-      ].join(' ').toLocaleLowerCase('zh-CN')
 
-      card.dataset.search = searchable
+      card.dataset.search = repository._search
       card.dataset.category = repository.category
       card.dataset.type = repository.projectType
       card.dataset.validationStatus = repository.validation.overall
@@ -643,31 +709,76 @@ const pageTitleKey = isVerifiedPage
       return card
     }
 
+    const scoreSearchRelevance = (repository, query, tokens) => {
+      if (repository._name === query || repository._fullName === query) return 4
+      if (repository._name.startsWith(query)) return 3
+      if (tokens.every((token) => repository._name.includes(token) || repository._fullName.includes(token))) return 2
+      if (tokens.every((token) => repository._topics.includes(token))) return 1
+      return 0
+    }
+
+    const updateDynamicCategoryCounts = (baseMatches) => {
+      const counts = new Map()
+      for (const repository of baseMatches) {
+        counts.set(repository.category, (counts.get(repository.category) ?? 0) + 1)
+      }
+      categoryFilter.querySelectorAll('[data-category]').forEach((button) => {
+        const id = button.dataset.category
+        const count = id === 'all' ? baseMatches.length : (counts.get(id) ?? 0)
+        const countEl = button.querySelector('.category-filter__count')
+        if (countEl) countEl.textContent = String(count)
+        button.classList.toggle('is-empty', id !== 'all' && count === 0)
+      })
+    }
+
     const getFilteredRepositories = () => {
       const query = searchInput.value.trim().toLocaleLowerCase('zh-CN')
-      const filtered = repositories.filter((repository) => {
-        const searchable = [
-          repository.name,
-          repository.fullName,
-          repository.description,
-          repository.language || '',
-          ...repository.topics,
-        ].join(' ').toLocaleLowerCase('zh-CN')
-        return (!query || searchable.includes(query))
-          && (selectedCategory === 'all' || repository.category === selectedCategory)
-          && (selectedType === 'all' || repository.projectType === selectedType)
-          && (!isVerifiedPage || selectedValidation === 'all' || repository.validation.overall === selectedValidation)
-      })
+      const tokens = query ? query.split(/\s+/).filter(Boolean) : []
+      const baseMatches = repositories.filter((repository) => (
+        (tokens.length === 0 || tokens.every((token) => repository._search.includes(token)))
+        && (selectedType === 'all' || repository.projectType === selectedType)
+        && (!isVerifiedPage || selectedValidation === 'all' || repository.validation.overall === selectedValidation)
+      ))
 
-      const compareStatus = (left, right) => {
-        const verifiedPriority = Number(right.verified) - Number(left.verified)
-        return verifiedPriority
-      }
+      updateDynamicCategoryCounts(baseMatches)
+
+      const filtered = selectedCategory === 'all'
+        ? baseMatches
+        : baseMatches.filter((repository) => repository.category === selectedCategory)
+
+      const compareStatus = (left, right) => Number(right.verified) - Number(left.verified)
       const compareStars = (left, right) => (
         right.stars - left.stars
         || compareStatus(left, right)
         || left.fullName.localeCompare(right.fullName)
       )
+
+      if (selectedSort === 'stars') {
+        return [...filtered].sort(compareStars)
+      }
+      if (selectedSort === 'updated') {
+        return [...filtered].sort((left, right) => (
+          right._pushedAtMs - left._pushedAtMs
+          || compareStatus(left, right)
+          || left.fullName.localeCompare(right.fullName)
+        ))
+      }
+      if (selectedSort === 'name') {
+        return [...filtered].sort((left, right) => (
+          left.name.localeCompare(right.name)
+          || compareStatus(left, right)
+          || left.fullName.localeCompare(right.fullName)
+        ))
+      }
+
+      if (tokens.length > 0) {
+        return [...filtered].sort((left, right) => (
+          scoreSearchRelevance(right, query, tokens) - scoreSearchRelevance(left, query, tokens)
+          || compareStatus(left, right)
+          || right.stars - left.stars
+          || left.fullName.localeCompare(right.fullName)
+        ))
+      }
 
       const priority = filtered
         .filter((repository) => repository.verified)
@@ -678,11 +789,20 @@ const pageTitleKey = isVerifiedPage
       return mixRecommendedRepositories(priority, discovery, createSeededRandom(recommendationSeed))
     }
 
+    const hasActiveFilters = () => (
+      searchInput.value.trim().length > 0
+      || selectedCategory !== 'all'
+      || selectedType !== 'all'
+      || selectedSort !== 'recommended'
+      || (isVerifiedPage && selectedValidation !== 'verified')
+    )
+
     const render = () => {
       const filtered = getFilteredRepositories()
       const visible = filtered.slice(0, visibleCount)
       grid.replaceChildren(...visible.map(createCard))
       resultCount.textContent = t('home.projectCount', { count: filtered.length }, `${filtered.length} 个项目`)
+      if (inlineClearFilters) inlineClearFilters.hidden = !hasActiveFilters()
       emptyState.hidden = filtered.length !== 0
       grid.hidden = filtered.length === 0
       const remaining = Math.max(0, filtered.length - visible.length)
@@ -703,6 +823,14 @@ const pageTitleKey = isVerifiedPage
     const syncValidationFilters = () => {
       validationFilter?.querySelectorAll('[data-validation]').forEach((item) => {
         const isActive = item.dataset.validation === selectedValidation
+        item.classList.toggle('is-active', isActive)
+        item.setAttribute('aria-pressed', String(isActive))
+      })
+    }
+
+    const syncSortFilters = () => {
+      sortFilter?.querySelectorAll('[data-sort]').forEach((item) => {
+        const isActive = item.dataset.sort === selectedSort
         item.classList.toggle('is-active', isActive)
         item.setAttribute('aria-pressed', String(isActive))
       })
@@ -732,6 +860,7 @@ const pageTitleKey = isVerifiedPage
       const requestedCategory = filters.get('category')
       const requestedType = filters.get('type')
       const requestedValidation = filters.get('validation')
+      const requestedSort = filters.get('sort')
 
       searchInput.value = filters.get('q') ?? ''
       selectedValidation = isVerifiedPage
@@ -740,8 +869,10 @@ const pageTitleKey = isVerifiedPage
         : isVerifiedPage ? 'verified' : 'all'
       selectedCategory = categoryById.has(requestedCategory) ? requestedCategory : 'all'
       selectedType = typeById.has(requestedType) ? requestedType : 'all'
+      selectedSort = sortIds.has(requestedSort) ? requestedSort : 'recommended'
 
       syncValidationFilters()
+      syncSortFilters()
       typeFilter.querySelectorAll('[data-type]').forEach((item) => {
         const isActive = item.dataset.type === selectedType
         item.classList.toggle('is-active', isActive)
@@ -757,7 +888,37 @@ const pageTitleKey = isVerifiedPage
       }
     }
 
-    searchInput.addEventListener('input', commitFilters)
+    const resetAllFilters = () => {
+      window.clearTimeout(searchDebounceTimer)
+      searchInput.value = ''
+      selectedValidation = isVerifiedPage ? 'verified' : 'all'
+      selectedType = 'all'
+      selectedCategory = 'all'
+      selectedSort = 'recommended'
+      syncValidationFilters()
+      syncSortFilters()
+      typeFilter.querySelectorAll('[data-type]').forEach((item) => {
+        const isActive = item.dataset.type === 'all'
+        item.classList.toggle('is-active', isActive)
+        item.setAttribute('aria-pressed', String(isActive))
+      })
+      categoryFilter.querySelectorAll('[data-category]').forEach((item) => {
+        const isActive = item.dataset.category === 'all'
+        item.classList.toggle('is-active', isActive)
+        item.setAttribute('aria-pressed', String(isActive))
+      })
+      commitFilters()
+      searchInput.focus()
+    }
+
+    searchInput.addEventListener('input', () => {
+      window.clearTimeout(searchDebounceTimer)
+      if (!searchInput.value.trim()) {
+        commitFilters()
+        return
+      }
+      searchDebounceTimer = window.setTimeout(commitFilters, 60)
+    })
     typeFilter.addEventListener('click', (event) => {
       const button = event.target.closest('[data-type]')
       if (!button) return
@@ -787,29 +948,19 @@ const pageTitleKey = isVerifiedPage
       syncValidationFilters()
       commitFilters()
     })
+    sortFilter?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-sort]')
+      if (!button) return
+      selectedSort = button.dataset.sort
+      syncSortFilters()
+      commitFilters()
+    })
     loadMore.addEventListener('click', () => {
       visibleCount += pageSize
       render()
     })
-    clearFilters.addEventListener('click', () => {
-      searchInput.value = ''
-      selectedValidation = isVerifiedPage ? 'verified' : 'all'
-      selectedType = 'all'
-      selectedCategory = 'all'
-      syncValidationFilters()
-      typeFilter.querySelectorAll('[data-type]').forEach((item) => {
-        const isActive = item.dataset.type === 'all'
-        item.classList.toggle('is-active', isActive)
-        item.setAttribute('aria-pressed', String(isActive))
-      })
-      categoryFilter.querySelectorAll('[data-category]').forEach((item) => {
-        const isActive = item.dataset.category === 'all'
-        item.classList.toggle('is-active', isActive)
-        item.setAttribute('aria-pressed', String(isActive))
-      })
-      commitFilters()
-      searchInput.focus()
-    })
+    clearFilters.addEventListener('click', resetAllFilters)
+    inlineClearFilters?.addEventListener('click', resetAllFilters)
     document.addEventListener('keydown', (event) => {
       if (event.key === '/' && document.activeElement !== searchInput) {
         event.preventDefault()
@@ -850,6 +1001,7 @@ const pageTitleKey = isVerifiedPage
     const categoryFilterPanel = document.querySelector('[data-category-filter-panel]')
     const categoryFilterToggle = document.getElementById('category-filter-toggle')
     const resultCount = document.getElementById('ranking-result-count')
+    const inlineClearFilters = document.getElementById('ranking-inline-clear-filters')
     const loadMore = document.getElementById('ranking-load-more')
     const remainingCount = document.getElementById('ranking-remaining-count')
     const emptyState = document.getElementById('ranking-empty-state')
@@ -860,6 +1012,21 @@ const pageTitleKey = isVerifiedPage
     let selectedType = 'all'
     let selectedCategory = 'all'
     let visibleCount = pageSize
+    let searchDebounceTimer = 0
+
+    for (const repository of repositories) {
+      repository._search = [
+        repository.name,
+        repository.fullName,
+        repository.description,
+        repository.language || '',
+        ...repository.topics,
+      ].join(' ').toLocaleLowerCase('zh-CN')
+      const createdAtMs = Date.parse(repository.createdAt)
+      const pushedAtMs = Date.parse(repository.pushedAt)
+      repository._createdAtMs = Number.isFinite(createdAtMs) ? createdAtMs : 0
+      repository._pushedAtMs = Number.isFinite(pushedAtMs) ? pushedAtMs : 0
+    }
 
     const t = (key, params = {}, fallback = key) => window.dshI18n?.t(key, params) ?? fallback
 
@@ -985,43 +1152,64 @@ const pageTitleKey = isVerifiedPage
       return row
     }
 
+    const updateDynamicCategoryCounts = (baseMatches) => {
+      const counts = new Map()
+      for (const repository of baseMatches) {
+        counts.set(repository.category, (counts.get(repository.category) ?? 0) + 1)
+      }
+      categoryFilter.querySelectorAll('[data-category]').forEach((button) => {
+        const id = button.dataset.category
+        const count = id === 'all' ? baseMatches.length : (counts.get(id) ?? 0)
+        const countEl = button.querySelector('.category-filter__count')
+        if (countEl) countEl.textContent = String(count)
+        button.classList.toggle('is-empty', id !== 'all' && count === 0)
+      })
+    }
+
     const getFilteredRepositories = () => {
       const query = searchInput.value.trim().toLocaleLowerCase('zh-CN')
-      const filtered = repositories.filter((repository) => {
-        const searchable = [
-          repository.name,
-          repository.fullName,
-          repository.description,
-          repository.language || '',
-          ...repository.topics,
-        ].join(' ').toLocaleLowerCase('zh-CN')
-        return (!query || searchable.includes(query))
-          && (selectedCategory === 'all' || repository.category === selectedCategory)
-          && (selectedType === 'all' || repository.projectType === selectedType)
-      })
+      const tokens = query ? query.split(/\s+/).filter(Boolean) : []
+      const baseMatches = repositories.filter((repository) => (
+        (tokens.length === 0 || tokens.every((token) => repository._search.includes(token)))
+        && (selectedType === 'all' || repository.projectType === selectedType)
+      ))
 
-      return filtered.sort((left, right) => {
+      updateDynamicCategoryCounts(baseMatches)
+
+      const filtered = selectedCategory === 'all'
+        ? baseMatches
+        : baseMatches.filter((repository) => repository.category === selectedCategory)
+
+      return [...filtered].sort((left, right) => {
         if (selectedRankingMode === 'starsToday') {
           const changePriority = right.starTrend.changeToday - left.starTrend.changeToday
           if (changePriority !== 0) return changePriority
         }
         if (selectedRankingMode === 'newest') {
-          const createdPriority = Date.parse(right.createdAt) - Date.parse(left.createdAt)
+          const createdPriority = right._createdAtMs - left._createdAtMs
           if (createdPriority !== 0) return createdPriority
         }
         if (selectedRankingMode === 'updated') {
-          const updatedPriority = Date.parse(right.pushedAt) - Date.parse(left.pushedAt)
+          const updatedPriority = right._pushedAtMs - left._pushedAtMs
           if (updatedPriority !== 0) return updatedPriority
         }
         return right.stars - left.stars || left.fullName.localeCompare(right.fullName)
       })
     }
 
+    const hasActiveFilters = () => (
+      searchInput.value.trim().length > 0
+      || selectedCategory !== 'all'
+      || selectedType !== 'all'
+      || selectedRankingMode !== 'starsToday'
+    )
+
     const render = () => {
       const filtered = getFilteredRepositories()
       const visible = filtered.slice(0, visibleCount)
       list.replaceChildren(...visible.map((repository, index) => createRow(repository, index + 1)))
       resultCount.textContent = t('home.projectCount', { count: filtered.length }, `${filtered.length} 个项目`)
+      if (inlineClearFilters) inlineClearFilters.hidden = !hasActiveFilters()
       emptyState.hidden = filtered.length !== 0
       list.hidden = filtered.length === 0
       const remaining = Math.max(0, filtered.length - visible.length)
@@ -1083,11 +1271,30 @@ const pageTitleKey = isVerifiedPage
       setCategoryExpanded(selectedType !== 'all' || selectedCategory !== 'all')
     }
 
+    const resetAllFilters = () => {
+      window.clearTimeout(searchDebounceTimer)
+      searchInput.value = ''
+      selectedType = 'all'
+      selectedCategory = 'all'
+      selectedRankingMode = 'starsToday'
+      syncFilterButtons()
+      setCategoryExpanded(false)
+      commitFilters()
+      searchInput.focus()
+    }
+
     setCategoryExpanded(false)
     categoryFilterToggle.addEventListener('click', () => {
       setCategoryExpanded(categoryFilterToggle.getAttribute('aria-expanded') !== 'true')
     })
-    searchInput.addEventListener('input', commitFilters)
+    searchInput.addEventListener('input', () => {
+      window.clearTimeout(searchDebounceTimer)
+      if (!searchInput.value.trim()) {
+        commitFilters()
+        return
+      }
+      searchDebounceTimer = window.setTimeout(commitFilters, 60)
+    })
     typeFilter.addEventListener('click', (event) => {
       const button = event.target.closest('[data-type]')
       if (!button) return
@@ -1113,16 +1320,8 @@ const pageTitleKey = isVerifiedPage
       visibleCount += pageSize
       render()
     })
-    clearFilters.addEventListener('click', () => {
-      searchInput.value = ''
-      selectedType = 'all'
-      selectedCategory = 'all'
-      selectedRankingMode = 'starsToday'
-      syncFilterButtons()
-      setCategoryExpanded(false)
-      commitFilters()
-      searchInput.focus()
-    })
+    clearFilters.addEventListener('click', resetAllFilters)
+    inlineClearFilters?.addEventListener('click', resetAllFilters)
     document.addEventListener('keydown', (event) => {
       if (event.key === '/' && document.activeElement !== searchInput) {
         event.preventDefault()
@@ -1428,7 +1627,8 @@ const pageTitleKey = isVerifiedPage
     max-height: 38px;
   }
 
-  .category-filter-panel.is-collapsible:not(.is-expanded) [data-filter-group='ranking'] .filter-group__options {
+  .category-filter-panel.is-collapsible:not(.is-expanded) [data-filter-group='ranking'] .filter-group__options,
+  .category-filter-panel.is-collapsible:not(.is-expanded) [data-filter-group='sort'] .filter-group__options {
     max-height: none;
   }
 
@@ -1485,6 +1685,10 @@ const pageTitleKey = isVerifiedPage
     color: var(--ink);
   }
 
+  .category-filter.is-empty:not(.is-active) {
+    opacity: 0.45;
+  }
+
   .category-filter i {
     width: 5px;
     height: 5px;
@@ -1525,6 +1729,34 @@ const pageTitleKey = isVerifiedPage
     padding-block: 4px 20px;
     color: var(--mute);
     font-size: 12px;
+  }
+
+  .results-head__meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .inline-reset-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--body);
+    cursor: pointer;
+    font-size: 12px;
+    text-decoration: underline;
+    text-decoration-color: var(--outline-strong);
+    text-underline-offset: 3px;
+  }
+
+  .inline-reset-button:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
+  .inline-reset-button[hidden] {
+    display: none;
   }
 
   .results-head p {

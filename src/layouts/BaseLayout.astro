@@ -2,7 +2,6 @@
 import { Moon, Sun } from '@lucide/astro'
 import { Github } from 'simple-icons-astro'
 
-import { DEFAULT_LOCALE, dictionaries, LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '../lib/i18n'
 import {
   getCanonicalUrl,
   HOME_DESCRIPTION,
@@ -28,7 +27,6 @@ const {
 } = Astro.props
 const baseUrl = `${import.meta.env.BASE_URL.replace(/\/+$/, '')}/`
 const canonicalUrl = getCanonicalUrl(Astro.url)
-const serializedDictionaries = JSON.stringify(dictionaries).replace(/</g, '\\u003c')
 const THEME_STORAGE_KEY = 'dsh-theme'
 ---
 
@@ -164,36 +162,37 @@ const THEME_STORAGE_KEY = 'dsh-theme'
         </div>
       </div>
     </footer>
-    <script id="site-i18n-data" type="application/json" set:html={serializedDictionaries} is:inline></script>
-    <script is:inline define:vars={{ DEFAULT_LOCALE, LOCALE_STORAGE_KEY, SUPPORTED_LOCALES, THEME_STORAGE_KEY }}>
-      const dictionaries = JSON.parse(document.getElementById('site-i18n-data').textContent)
-      const languageButtons = Array.from(document.querySelectorAll('[data-locale]'))
-      let currentLocale = DEFAULT_LOCALE
+    <script>
+      import {
+        DEFAULT_LOCALE,
+        dictionaries,
+        LOCALE_STORAGE_KEY,
+        resolveLocale,
+        SUPPORTED_LOCALES,
+        type SiteLocale,
+        type TranslationKey,
+      } from '../lib/i18n'
 
-      const resolveLocale = (value) => {
-        const normalized = String(value ?? '').trim().toLowerCase()
-        if (normalized === 'zh-cn' || normalized.startsWith('zh-')) return 'zh-CN'
-        if (normalized === 'en' || normalized.startsWith('en-')) return 'en'
-        if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja'
-        return DEFAULT_LOCALE
-      }
+      const THEME_STORAGE_KEY = 'dsh-theme'
+      const languageButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-locale]'))
+      let currentLocale: SiteLocale = DEFAULT_LOCALE
 
-      const getParams = (element) => Object.fromEntries(
+      const getParams = (element: Element): Record<string, string> => Object.fromEntries(
         Array.from(element.attributes)
           .filter((attribute) => attribute.name.startsWith('data-i18n-param-'))
           .map((attribute) => [attribute.name.slice('data-i18n-param-'.length), attribute.value]),
       )
 
-      const t = (key, params = {}) => {
-        const template = dictionaries[currentLocale]?.[key]
-          ?? dictionaries[DEFAULT_LOCALE]?.[key]
-          ?? key
-        return template.replace(/\{([a-zA-Z][\w-]*)\}/g, (match, name) => (
+      const t = (key: string, params: Record<string, string | number> = {}): string => {
+        const localeDictionary = dictionaries[currentLocale] as Record<string, string> | undefined
+        const defaultDictionary = dictionaries[DEFAULT_LOCALE] as Record<string, string>
+        const template = localeDictionary?.[key] ?? defaultDictionary[key as TranslationKey] ?? key
+        return template.replace(/\{([a-zA-Z][\w-]*)\}/g, (match, name: string) => (
           Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
         ))
       }
 
-      const relativeDate = (value) => {
+      const relativeDate = (value: string): string => {
         const date = new Date(value)
         if (Number.isNaN(date.getTime())) return t('date.unknown')
         const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000))
@@ -203,7 +202,7 @@ const THEME_STORAGE_KEY = 'dsh-theme'
         return t('date.yearsAgo', { count: Math.floor(days / 365) })
       }
 
-      const absoluteDate = (value, includeTime = false) => {
+      const absoluteDate = (value: string, includeTime = false): string => {
         const date = new Date(value)
         if (Number.isNaN(date.getTime())) return t('date.unknown')
         const locale = currentLocale === 'zh-CN' ? 'zh-CN' : currentLocale === 'ja' ? 'ja-JP' : 'en-US'
@@ -216,39 +215,45 @@ const THEME_STORAGE_KEY = 'dsh-theme'
         }).format(date)
       }
 
-      const nodes = (root, selector) => {
-        const matches = root instanceof Element && root.matches(selector) ? [root] : []
-        return [...matches, ...root.querySelectorAll(selector)]
+      const nodes = (root: ParentNode, selector: string): HTMLElement[] => {
+        const matches = root instanceof HTMLElement && root.matches(selector) ? [root] : []
+        return [...matches, ...Array.from(root.querySelectorAll<HTMLElement>(selector))]
       }
 
-      const translate = (root = document) => {
+      const translate = (root: ParentNode = document): void => {
         nodes(root, '[data-i18n]').forEach((element) => {
-          element.textContent = t(element.dataset.i18n, getParams(element))
+          const key = element.dataset.i18n
+          if (key) element.textContent = t(key, getParams(element))
         })
         for (const [dataAttribute, attribute] of [
           ['data-i18n-aria-label', 'aria-label'],
           ['data-i18n-title', 'title'],
           ['data-i18n-placeholder', 'placeholder'],
-        ]) {
+        ] as const) {
           nodes(root, `[${dataAttribute}]`).forEach((element) => {
-            element.setAttribute(attribute, t(element.getAttribute(dataAttribute), getParams(element)))
+            const key = element.getAttribute(dataAttribute)
+            if (key) element.setAttribute(attribute, t(key, getParams(element)))
           })
         }
         nodes(root, '[data-i18n-relative-date]').forEach((element) => {
-          element.textContent = relativeDate(element.dataset.i18nRelativeDate)
+          if (element.dataset.i18nRelativeDate) {
+            element.textContent = relativeDate(element.dataset.i18nRelativeDate)
+          }
         })
         nodes(root, '[data-i18n-date]').forEach((element) => {
-          element.textContent = absoluteDate(
-            element.dataset.i18nDate,
-            element.hasAttribute('data-i18n-date-time'),
-          )
+          if (element.dataset.i18nDate) {
+            element.textContent = absoluteDate(
+              element.dataset.i18nDate,
+              element.hasAttribute('data-i18n-date-time'),
+            )
+          }
         })
         nodes(root, '[data-i18n-validation-title]').forEach((element) => {
           const status = t(`validation.status.${element.dataset.i18nValidationTitle}`)
           element.setAttribute('title', t('card.validationTitle', { status }))
         })
         nodes(root, '[data-i18n-topic-list]').forEach((element) => {
-          let topics = []
+          let topics: string[] = []
           try { topics = JSON.parse(element.dataset.i18nTopicList || '[]') } catch {}
           element.textContent = topics.length > 0
             ? topics.join(currentLocale === 'en' ? ', ' : '、')
@@ -257,7 +262,7 @@ const THEME_STORAGE_KEY = 'dsh-theme'
 
         const pageTitleKey = document.body.dataset.i18nPageTitle
         if (root === document && pageTitleKey) {
-          let pageTitleParams = {}
+          let pageTitleParams: Record<string, string | number> = {}
           try {
             pageTitleParams = JSON.parse(document.body.dataset.i18nPageTitleParams || '{}')
           } catch {}
@@ -268,8 +273,9 @@ const THEME_STORAGE_KEY = 'dsh-theme'
         }
       }
 
-      const setLocale = (locale, persist = true) => {
-        currentLocale = SUPPORTED_LOCALES.includes(resolveLocale(locale)) ? resolveLocale(locale) : DEFAULT_LOCALE
+      const setLocale = (locale: string | null | undefined, persist = true): void => {
+        const resolved = resolveLocale(locale)
+        currentLocale = SUPPORTED_LOCALES.includes(resolved) ? resolved : DEFAULT_LOCALE
         document.documentElement.lang = currentLocale
         languageButtons.forEach((button) => {
           button.setAttribute('aria-pressed', String(button.dataset.locale === currentLocale))
@@ -293,16 +299,16 @@ const THEME_STORAGE_KEY = 'dsh-theme'
       languageButtons.forEach((button) => {
         button.addEventListener('click', () => setLocale(button.dataset.locale))
       })
-      let savedLocale = DEFAULT_LOCALE
+      let savedLocale: string = DEFAULT_LOCALE
       try { savedLocale = localStorage.getItem(LOCALE_STORAGE_KEY) || DEFAULT_LOCALE } catch {}
       setLocale(savedLocale, false)
 
       const themeToggle = document.getElementById('theme-toggle')
-      const themeToggleSun = themeToggle?.querySelector('.theme-toggle__sun')
-      const themeToggleMoon = themeToggle?.querySelector('.theme-toggle__moon')
+      const themeToggleSun = themeToggle?.querySelector<HTMLElement>('.theme-toggle__sun')
+      const themeToggleMoon = themeToggle?.querySelector<HTMLElement>('.theme-toggle__moon')
       const themeColorMeta = document.querySelector('meta[name="theme-color"]')
-      const siteHeader = document.querySelector('.site-header')
-      const updateThemeControl = (theme) => {
+      const siteHeader = document.querySelector<HTMLElement>('.site-header')
+      const updateThemeControl = (theme: string): void => {
         const labelKey = theme === 'light' ? 'theme.switchToDark' : 'theme.switchToLight'
         themeToggle?.setAttribute('data-i18n-aria-label', labelKey)
         themeToggle?.setAttribute('data-i18n-title', labelKey)
@@ -310,7 +316,7 @@ const THEME_STORAGE_KEY = 'dsh-theme'
         themeToggle?.setAttribute('title', t(labelKey))
       }
 
-      const applyTheme = (theme, persist = true) => {
+      const applyTheme = (theme: string, persist = true): void => {
         const nextTheme = theme === 'light' ? 'light' : 'dark'
         document.documentElement.dataset.theme = nextTheme
         themeToggle?.setAttribute('data-theme', nextTheme)
