@@ -202,6 +202,13 @@ describe('publication budget', () => {
 
     expect(() => assertFitsDeployBudget({
       files: 100,
+      archiveEntries: PUBLISH_FILE_BUDGET + 1,
+      uncompressedBytes: 10 * 1024 * 1024,
+      compressedBytes: 1024,
+    })).toThrow(/archive entry publication budget/i)
+
+    expect(() => assertFitsDeployBudget({
+      files: 100,
       uncompressedBytes: PUBLISH_EXTRACTED_BUDGET_BYTES + 1,
       compressedBytes: 1024,
     })).toThrow(/extracted publication budget/i)

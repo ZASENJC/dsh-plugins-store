@@ -48,11 +48,16 @@ export async function verifyDistBudget(dist = resolve(root, 'dist')): Promise<Pu
     if (packed.status !== 0) {
       throw new Error(packed.stderr.trim() || `tar failed with exit ${packed.status ?? 'unknown'}`)
     }
+    const listed = spawnSync('tar', ['-tzf', archivePath], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    if (listed.status !== 0) {
+      throw new Error(listed.stderr.trim() || `tar list failed with exit ${listed.status ?? 'unknown'}`)
+    }
+    const archiveEntries = listed.stdout.split('\n').filter((line) => line.length > 0).length
     const compressedBytes = (await stat(archivePath)).size
-    const complete = { ...measurement, compressedBytes }
+    const complete = { ...measurement, compressedBytes, archiveEntries }
     assertFitsDeployBudget(complete)
     console.log(
-      `Publication budget ok: ${measurement.files} files, `
+      `Publication budget ok: ${measurement.files} files (${archiveEntries} tar entries), `
       + `${(measurement.uncompressedBytes / (1024 * 1024)).toFixed(1)} MiB uncompressed, `
       + `${(compressedBytes / (1024 * 1024)).toFixed(1)} MiB compressed `
       + `(server ceiling ${DEPLOY_MAX_ARCHIVE_ENTRIES} files / `

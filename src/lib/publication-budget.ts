@@ -41,6 +41,7 @@ export interface PublishTreeMeasurement {
   files: number
   uncompressedBytes: number
   compressedBytes?: number
+  archiveEntries?: number
 }
 
 function normalizeLimit(limit: number | undefined, fallback: number): number {
@@ -190,6 +191,14 @@ export function assertFitsDeployBudget(measurement: PublishTreeMeasurement): voi
   if (measurement.files > PUBLISH_FILE_BUDGET) {
     throw new Error(
       `Generated site exceeds the file publication budget: ${measurement.files} > ${PUBLISH_FILE_BUDGET}`,
+    )
+  }
+  if (
+    measurement.archiveEntries !== undefined
+    && measurement.archiveEntries > PUBLISH_FILE_BUDGET
+  ) {
+    throw new Error(
+      `Generated site exceeds the archive entry publication budget: ${measurement.archiveEntries} > ${PUBLISH_FILE_BUDGET}`,
     )
   }
   if (measurement.uncompressedBytes > PUBLISH_EXTRACTED_BUDGET_BYTES) {

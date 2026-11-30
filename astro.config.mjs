@@ -9,6 +9,7 @@ export default defineConfig({
   output: 'static',
   trailingSlash: 'never',
   build: {
+    format: 'file',
     inlineStylesheets: 'never',
   },
   integrations: [sitemap()],
