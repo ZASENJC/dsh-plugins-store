@@ -3,6 +3,11 @@ name: Deploy Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'src/data/source-classification.json'
+      - '**/*.md'
+      - '.github/workflows/classify-plugins.yml'
+      - '.github/workflows/validate-plugins.yml'
   workflow_dispatch:
 
 permissions:
@@ -17,6 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -51,6 +57,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Deploy
         id: deployment

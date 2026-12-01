@@ -23,6 +23,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CLASSIFICATION_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '' }}
@@ -79,6 +80,7 @@ jobs:
           if test "$discovery_found" = false; then cp validation-input/catalog.json validation-input/discovery.json; fi
 
           state_found=false
+          history_count=0
           validation_run_ids="$(gh run list --workflow validate-plugins.yml --branch main --status success --limit 20 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
           for run_id in $validation_run_ids; do
             artifact_dir="/tmp/dsh-validation-state-$run_id"
@@ -88,9 +90,13 @@ jobs:
               && test -f "$artifact_dir/source-classification.json" \
               && find "$artifact_dir/canary" -type f -name '*.json' -print -quit | grep -q .; then
               cp "$artifact_dir/source-classification.json" "/tmp/dsh-validation-history/$run_id.json"
+              history_count=$((history_count + 1))
               if test "$state_found" = false; then
                 cp -R "$artifact_dir/." validation-input/previous/
                 state_found=true
+              fi
+              if test "$history_count" -ge 3; then
+                break
               fi
             fi
           done
@@ -155,10 +161,11 @@ jobs:
           name: plugin-validation-input
           path: validation-input/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   select:
     needs: prepare
+    timeout-minutes: 10
     outputs:
       has_changes: ${{ steps.selection.outputs.has_changes }}
       first_run: ${{ steps.selection.outputs.first_run }}
@@ -212,25 +219,30 @@ jobs:
           name: plugin-validation-selection
           path: validation-input/selection.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   baseline:
     needs: select
     if: needs.select.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout validation source
         uses: actions/checkout@v5
 
-      - name: Download validation input and selection
+      - name: Download validation input
         uses: actions/download-artifact@v7
         with:
-          pattern: plugin-validation-*
+          name: plugin-validation-input
           path: validation-input
-          merge-multiple: true
+
+      - name: Download validation selection
+        uses: actions/download-artifact@v7
+        with:
+          name: plugin-validation-selection
+          path: validation-input
 
       - name: Restore catalog snapshot
         run: cp validation-input/catalog.json src/data/catalog.json
@@ -270,7 +282,7 @@ jobs:
           name: plugin-validation-canary-current
           path: validation/reports/canary/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   validate:
     # Baseline is validator-health telemetry. It must not prevent per-plugin
@@ -278,7 +290,7 @@ jobs:
     needs: [select]
     if: needs.select.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -294,12 +306,17 @@ jobs:
       - name: Checkout validation source
         uses: actions/checkout@v5
 
-      - name: Download validation input and selection
+      - name: Download validation input
         uses: actions/download-artifact@v7
         with:
-          pattern: plugin-validation-*
+          name: plugin-validation-input
           path: validation-input
-          merge-multiple: true
+
+      - name: Download validation selection
+        uses: actions/download-artifact@v7
+        with:
+          name: plugin-validation-selection
+          path: validation-input
 
       - name: Restore catalog snapshot
         run: cp validation-input/catalog.json src/data/catalog.json
@@ -337,7 +354,7 @@ jobs:
           name: plugin-validation-candidates-${{ matrix.shard }}
           path: validation/reports/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   promote:
     needs: [select, baseline, validate]
@@ -348,12 +365,17 @@ jobs:
       - name: Checkout validation source
         uses: actions/checkout@v5
 
-      - name: Download validation input and artifacts
+      - name: Download validation input
         uses: actions/download-artifact@v7
         with:
-          pattern: plugin-validation-*
+          name: plugin-validation-input
           path: validation-artifacts
-          merge-multiple: true
+
+      - name: Download validation selection
+        uses: actions/download-artifact@v7
+        with:
+          name: plugin-validation-selection
+          path: validation-artifacts
 
       - name: Download current canary reports
         uses: actions/download-artifact@v7
@@ -406,7 +428,7 @@ jobs:
           name: plugin-validation-publication
           path: validation-state/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   validation-archive:
     needs: [select, validate, promote]
@@ -494,12 +516,13 @@ jobs:
           name: plugin-validation-state
           path: validation-state/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
 
   checkpoint:
     needs: select
     if: needs.select.outputs.has_changes == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Download validation input
         uses: actions/download-artifact@v7
@@ -521,4 +544,4 @@ jobs:
           name: plugin-validation-state
           path: validation-state/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -38,7 +38,10 @@ export async function measurePublishTree(treeRoot: string): Promise<PublishTreeM
   return { files, uncompressedBytes }
 }
 
-export async function verifyDistBudget(dist = resolve(root, 'dist')): Promise<PublishTreeMeasurement> {
+export async function verifyDistBudget(
+  dist = resolve(root, 'dist'),
+  archiveOutputPath = process.env.DIST_ARCHIVE_OUTPUT || undefined,
+): Promise<PublishTreeMeasurement> {
   const measurement = await measurePublishTree(dist)
   const archiveDir = await mkdtemp(join(tmpdir(), 'dsh-dist-budget-'))
   const archivePath = join(archiveDir, 'site.tar.gz')
@@ -56,6 +59,11 @@ export async function verifyDistBudget(dist = resolve(root, 'dist')): Promise<Pu
     const compressedBytes = (await stat(archivePath)).size
     const complete = { ...measurement, compressedBytes, archiveEntries }
     assertFitsDeployBudget(complete)
+    if (archiveOutputPath) {
+      const targetPath = resolve(archiveOutputPath)
+      await mkdir(dirname(targetPath), { recursive: true })
+      await copyFile(archivePath, targetPath)
+    }
     console.log(
       `Publication budget ok: ${measurement.files} files (${archiveEntries} tar entries), `
       + `${(measurement.uncompressedBytes / (1024 * 1024)).toFixed(1)} MiB uncompressed, `

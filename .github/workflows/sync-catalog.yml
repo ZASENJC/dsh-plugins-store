@@ -56,7 +56,7 @@ jobs:
     needs: dedupe
     if: needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       VALIDATION_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '' }}
       VALIDATION_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
@@ -101,25 +101,47 @@ jobs:
             && download_catalog "$latest_run_id" "$restore_root/latest"; then
             restored=true
           fi
-          baseline_run_ids="$(printf '%s\n' "$run_records" \
-            | awk -F '\t' -v start="$current_day_start" -v previous="$previous_day_start" '$2 < start && $2 >= previous {print $1}' \
-            | head -n 6)"
-          for run_id in $baseline_run_ids; do
-            if download_catalog "$run_id" "$restore_root/pre-midnight-$run_id" \
-              && CANDIDATE_CATALOG="$restore_root/pre-midnight-$run_id/catalog.json" \
-                DAY_START="$current_day_start" \
-                node -e '
-                  const fs = require("node:fs")
-                  const candidate = JSON.parse(fs.readFileSync(process.env.CANDIDATE_CATALOG, "utf8"))
-                  const generatedAt = Date.parse(candidate.generatedAt)
-                  const dayStart = Date.parse(process.env.DAY_START)
-                  process.exit(Number.isFinite(generatedAt) && generatedAt < dayStart ? 0 : 1)
-                '; then
-              mkdir -p "$restore_root/pre-midnight"
-              cp "$restore_root/pre-midnight-$run_id/catalog.json" "$pre_midnight_catalog"
-              break
-            fi
-          done
+          needs_pre_midnight=true
+          if test "$restored" = true \
+            && LATEST_CATALOG="$latest_catalog" DAY_START="$current_day_start" node -e '
+              const fs = require("node:fs")
+              const latest = JSON.parse(fs.readFileSync(process.env.LATEST_CATALOG, "utf8"))
+              const dayStart = Date.parse(process.env.DAY_START)
+              const repos = Array.isArray(latest.repositories) ? latest.repositories : []
+              if (repos.length === 0) process.exit(1)
+              const withBaseline = repos.filter((entry) => (
+                Array.isArray(entry.starTrend?.points)
+                && entry.starTrend.points.some((point) => {
+                  const ts = Date.parse(point.capturedAt)
+                  return Number.isFinite(ts) && ts >= dayStart - 86400000 && ts <= dayStart
+                })
+              )).length
+              process.exit(withBaseline >= Math.ceil(repos.length * 0.9) ? 0 : 1)
+            '; then
+            needs_pre_midnight=false
+            echo "Latest catalog snapshot already includes pre-midnight Star-history baselines; skipping extra download."
+          fi
+          if test "$needs_pre_midnight" = true; then
+            baseline_run_ids="$(printf '%s\n' "$run_records" \
+              | awk -F '\t' -v start="$current_day_start" -v previous="$previous_day_start" '$2 < start && $2 >= previous {print $1}' \
+              | head -n 6)"
+            for run_id in $baseline_run_ids; do
+              if download_catalog "$run_id" "$restore_root/pre-midnight-$run_id" \
+                && CANDIDATE_CATALOG="$restore_root/pre-midnight-$run_id/catalog.json" \
+                  DAY_START="$current_day_start" \
+                  node -e '
+                    const fs = require("node:fs")
+                    const candidate = JSON.parse(fs.readFileSync(process.env.CANDIDATE_CATALOG, "utf8"))
+                    const generatedAt = Date.parse(candidate.generatedAt)
+                    const dayStart = Date.parse(process.env.DAY_START)
+                    process.exit(Number.isFinite(generatedAt) && generatedAt < dayStart ? 0 : 1)
+                  '; then
+                mkdir -p "$restore_root/pre-midnight"
+                cp "$restore_root/pre-midnight-$run_id/catalog.json" "$pre_midnight_catalog"
+                break
+              fi
+            done
+          fi
           if test "$restored" = true; then
             if test -f "$pre_midnight_catalog"; then
               LATEST_CATALOG="$latest_catalog" \
@@ -215,13 +237,13 @@ jobs:
           for workflow_name in validate-plugins.yml classify-plugins.yml; do
             if test "$workflow_name" = "validate-plugins.yml"; then
               if test -n "$VALIDATION_RUN_ID"; then
-                run_ids="$VALIDATION_RUN_ID $(gh run list --workflow validate-plugins.yml --branch "$VALIDATION_BRANCH" --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
+                run_ids="$VALIDATION_RUN_ID $(gh run list --workflow validate-plugins.yml --branch "$VALIDATION_BRANCH" --status success --limit 10 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
               else
-                run_ids="$(gh run list --workflow validate-plugins.yml --branch "$VALIDATION_BRANCH" --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
+                run_ids="$(gh run list --workflow validate-plugins.yml --branch "$VALIDATION_BRANCH" --status success --limit 10 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
               fi
               artifact_name=plugin-validation-state
             else
-              run_ids="$(gh run list --workflow classify-plugins.yml --branch "$VALIDATION_BRANCH" --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
+              run_ids="$(gh run list --workflow classify-plugins.yml --branch "$VALIDATION_BRANCH" --status success --limit 10 --json databaseId --jq '.[].databaseId' 2>/dev/null || true)"
               artifact_name=plugin-classification-state
             fi
             for run_id in $run_ids; do
@@ -300,7 +322,7 @@ jobs:
           name: plugin-catalog-snapshot
           path: src/data/catalog.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload immutable discovery snapshot
         uses: actions/upload-artifact@v6
@@ -308,7 +330,7 @@ jobs:
           name: plugin-discovery-snapshot
           path: validation/discovery.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Test and build
         run: |
@@ -316,6 +338,8 @@ jobs:
           npm run build
 
       - name: Verify publication budget
+        env:
+          DIST_ARCHIVE_OUTPUT: ${{ runner.temp }}/site.tar.gz
         run: npx tsx scripts/verify-dist-budget.ts
 
       - name: Verify generated catalog preserves upstream archives
@@ -451,7 +475,9 @@ jobs:
           set -o pipefail
           deploy_sha="$(printf '%s' "$SOURCE_COMMIT:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
           archive="$RUNNER_TEMP/site.tar.gz"
-          tar -C dist -czf "$archive" .
+          if test ! -s "$archive"; then
+            tar -C dist -czf "$archive" .
+          fi
           echo "Upload archive: $(du -h "$archive" | cut -f1)"
           # 255 = ssh could not connect/authenticate or the link dropped;
           # 124 = receiver upload timeout. Both are worth a retry. Receiver

@@ -161,4 +161,18 @@ describe('decoupled incremental validation workflows', () => {
     expect(workflow).toContain(`DSH_VALIDATION_VERSION: ${CURRENT_VALIDATION_TARGET.dshVersion}`)
     expect(workflow).toContain(`VALIDATOR_VERSION: ${CURRENT_VALIDATION_TARGET.validatorVersion}`)
   })
+
+  it('avoids wildcard duplicate artifact downloads and caps historical validation state pulls', async () => {
+    const [validateWorkflow, syncWorkflow, deployPagesWorkflow] = await Promise.all([
+      readFile('.github/workflows/validate-plugins.yml', 'utf8'),
+      readFile('.github/workflows/sync-catalog.yml', 'utf8'),
+      readFile('.github/workflows/deploy-pages.yml', 'utf8'),
+    ])
+
+    expect(validateWorkflow).not.toContain('pattern: plugin-validation-*')
+    expect(validateWorkflow).toContain('if test "$history_count" -ge 3; then')
+    expect(syncWorkflow).toContain('DIST_ARCHIVE_OUTPUT: ${{ runner.temp }}/site.tar.gz')
+    expect(syncWorkflow).toContain('needs_pre_midnight=false')
+    expect(deployPagesWorkflow).toContain('paths-ignore:')
+  })
 })

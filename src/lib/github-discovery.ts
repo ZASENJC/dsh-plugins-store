@@ -11,6 +11,7 @@ export const SEARCH_PAGE_SIZE = 100
 export const MAX_RESULTS_PER_QUERY = 1_000
 
 const DEFAULT_MAX_ATTEMPTS = 3
+const DEFAULT_PAGE_CONCURRENCY = 3
 const HISTORICAL_DATE_START = '2008-01-01'
 const ECOSYSTEM_EPOCH_YEAR = 2026
 const RECENT_PARTITION_MONTHS = 2
@@ -43,6 +44,7 @@ export interface FetchAllSearchOptions {
   maxResultsPerQuery?: number
   pageSize?: number
   maxAttempts?: number
+  pageConcurrency?: number
   initialDateStart?: string
   initialDateEnd?: string
 }
@@ -206,9 +208,11 @@ async function collectPartition(
   firstRequest: SearchRequestOptions,
   maxResultsPerQuery: number,
   pageSize: number,
+  pageConcurrency: number,
   initialDatePartitions: SearchPartition[],
 ): Promise<SearchRepository[]> {
   assertComplete(firstPage)
+  if (firstPage.total_count === 0) return []
   if (firstPage.total_count > maxResultsPerQuery) {
     let children: SearchPartition[] | null = splitDatePartition(partition)
     if (children === null && !partition.createdStart && !partition.createdEnd) {
@@ -241,6 +245,7 @@ async function collectPartition(
         { sort: 'stars', order: 'desc' },
         maxResultsPerQuery,
         pageSize,
+        pageConcurrency,
         initialDatePartitions,
       ))
     }
@@ -249,10 +254,27 @@ async function collectPartition(
 
   const repositories = [...firstPage.items]
   const pageCount = Math.ceil(firstPage.total_count / pageSize)
-  for (let page = 2; page <= pageCount; page += 1) {
-    const response = await fetcher(page, partition, firstRequest)
-    assertComplete(response)
-    repositories.push(...response.items)
+  if (pageCount <= 1) return repositories
+
+  const remainingPages = Array.from({ length: pageCount - 1 }, (_, index) => index + 2)
+  const pageResults: SearchRepository[][] = Array.from({ length: remainingPages.length }, () => [])
+  let cursor = 0
+  const workerCount = Math.max(1, Math.min(pageConcurrency, remainingPages.length))
+
+  async function worker() {
+    while (cursor < remainingPages.length) {
+      const slot = cursor
+      cursor += 1
+      const page = remainingPages[slot]
+      const response = await fetcher(page, partition, firstRequest)
+      assertComplete(response)
+      pageResults[slot] = response.items
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+  for (const items of pageResults) {
+    repositories.push(...items)
   }
   return repositories
 }
@@ -264,6 +286,7 @@ export async function fetchAllSearchRepositories(
   const maxResultsPerQuery = options.maxResultsPerQuery ?? MAX_RESULTS_PER_QUERY
   const pageSize = options.pageSize ?? SEARCH_PAGE_SIZE
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
+  const pageConcurrency = options.pageConcurrency ?? DEFAULT_PAGE_CONCURRENCY
   const initialDatePartitions = options.initialDateStart && options.initialDateEnd
     ? [{ createdStart: options.initialDateStart, createdEnd: options.initialDateEnd }]
     : buildHistoricalDatePartitions()
@@ -281,6 +304,7 @@ export async function fetchAllSearchRepositories(
         { sort: 'stars', order: 'desc' },
         maxResultsPerQuery,
         pageSize,
+        pageConcurrency,
         initialDatePartitions,
       )
       const uniqueRepositories = new Map<number, SearchRepository>()

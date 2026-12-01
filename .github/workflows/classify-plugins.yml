@@ -22,6 +22,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       classification_changes: ${{ steps.classification.outputs.has_changes }}
       classification_shards: ${{ steps.classification.outputs.shards }}
@@ -108,13 +109,13 @@ jobs:
           name: plugin-classification-input
           path: validation-input/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   classify:
     needs: prepare
     if: needs.prepare.outputs.classification_changes == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     strategy:
@@ -158,7 +159,7 @@ jobs:
           name: plugin-source-classification-${{ matrix.shard }}
           path: validation/classification-reports/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   classification-archive:
     needs: [prepare, classify]
@@ -224,4 +225,4 @@ jobs:
           name: plugin-classification-state
           path: validation-state/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

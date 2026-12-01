@@ -55,12 +55,17 @@ function getHeaders(accept = 'application/vnd.github+json'): HeadersInit {
   return headers
 }
 
+export interface RateLimitGate {
+  blockedUntilMs: number
+}
+
 export interface GitHubFetchDependencies {
   fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>
   sleep?: (ms: number) => Promise<void>
   warn?: (message: string) => void
   now?: () => number
   timeoutSignal?: (ms: number) => AbortSignal
+  rateLimitGate?: RateLimitGate
 }
 
 function resolveGitHubFetch(dependencies: GitHubFetchDependencies = {}) {
@@ -270,6 +275,11 @@ export async function fetchPage(
   }
 
   while (true) {
+    const gate = dependencies.rateLimitGate
+    if (gate && gate.blockedUntilMs > now()) {
+      await sleep(gate.blockedUntilMs - now())
+    }
+
     let response: Response
     try {
       response = await fetchImpl(url, {
@@ -285,7 +295,9 @@ export async function fetchPage(
     if (response.ok) return response.json() as Promise<SearchPage>
 
     if (isRateLimited(response)) {
-      const waitMs = rateLimitWaitMs(response, now())
+      const currentNow = now()
+      const waitMs = rateLimitWaitMs(response, currentNow)
+      if (gate) gate.blockedUntilMs = Math.max(gate.blockedUntilMs, currentNow + waitMs)
       warn(`GitHub Search 达到速率限制，等待 ${Math.ceil(waitMs / 1000)} 秒后继续`)
       await sleep(waitMs)
       continue
@@ -302,7 +314,13 @@ export async function fetchPage(
 }
 
 async function fetchRepositories() {
-  return fetchAllSearchRepositories((page, partition, request) => fetchPage(page, partition, request))
+  const rateLimitGate: RateLimitGate = { blockedUntilMs: 0 }
+  let requestCount = 0
+  const result = await fetchAllSearchRepositories((page, partition, request) => {
+    requestCount += 1
+    return fetchPage(page, partition, request, { rateLimitGate })
+  })
+  return { ...result, requestCount }
 }
 
 async function readClassificationArchive(): Promise<SourceClassificationArchive | null> {
@@ -342,8 +360,11 @@ async function readPreviousCatalog(): Promise<Catalog | null> {
 }
 
 async function sync() {
+  const syncStartedAt = Date.now()
   const previousCatalog = await readPreviousCatalog()
-  const { repositories, allRepositories, reportedByGitHub } = await fetchRepositories()
+  const discoveryStartedAt = Date.now()
+  const { repositories, allRepositories, reportedByGitHub, requestCount } = await fetchRepositories()
+  const discoverySeconds = ((Date.now() - discoveryStartedAt) / 1000).toFixed(1)
   const classificationArchive = await readClassificationArchive()
   const currentClassificationArchive = isCurrentSourceClassificationArchive(classificationArchive)
     ? classificationArchive
@@ -372,6 +393,7 @@ async function sync() {
   const currentById = new Map(
     preselectedCatalog.repositories.map((entry) => [entry.repositoryId, entry]),
   )
+  const readmeStartedAt = Date.now()
   const installFetch = currentClassificationArchive === null
     ? { references: new Map<number, InstallReference>(), reusedCount: 0, fetchedCount: 0 }
     : await fetchInstallReferences(
@@ -380,6 +402,7 @@ async function sync() {
       previousById,
       currentById,
     )
+  const readmeSeconds = ((Date.now() - readmeStartedAt) / 1000).toFixed(1)
   const installReferences = installFetch.references
   const refreshedCatalog = installReferences.size === 0
     ? preselectedCatalog
@@ -411,6 +434,9 @@ async function sync() {
       repositories: allRepositories,
     }, null, 2)}\n`, 'utf8')
   }
+
+  const totalSeconds = ((Date.now() - syncStartedAt) / 1000).toFixed(1)
+  console.log(`同步耗时统计：GitHub 发现 ${discoverySeconds}s（${requestCount} 次请求）· README 安装提取 ${readmeSeconds}s · 总计 ${totalSeconds}s`)
 
   console.log(`Verified 有效收录 ${verifiedRepositoryNames.size} 个仓库；站内覆盖 ${VERIFIED_REPOSITORY_OVERRIDES.size} 个；商店匹配 ${catalog.stats.verified} 个`)
   console.log(`验证状态文件匹配 ${validationRecords.size} 个仓库；当前完整验证 ${catalog.stats.validationStatuses.verified ?? 0} 个`)

@@ -252,4 +252,35 @@ describe('GitHub catalog discovery filter', () => {
     expect(partitions.some((partition) => (partition.createdEnd ?? '') > '2026-11-30')).toBe(false)
     expect(partitions).toHaveLength(7)
   })
+
+  it('fetches multi-page partitions with bounded concurrency while preserving deterministic page order', async () => {
+    const rows = Array.from({ length: 7 }, (_, index) => repository({
+      id: index + 1,
+      stargazers_count: 100 - index,
+    }))
+    let active = 0
+    let maxActive = 0
+    const fetcher = async (page: number) => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await new Promise((resolve) => setTimeout(resolve, page === 2 ? 20 : 5))
+      active -= 1
+      const pageSize = 2
+      return {
+        total_count: rows.length,
+        incomplete_results: false,
+        items: rows.slice((page - 1) * pageSize, page * pageSize),
+      }
+    }
+
+    const result = await fetchAllSearchRepositories(fetcher, {
+      maxResultsPerQuery: 10,
+      pageSize: 2,
+      pageConcurrency: 3,
+    })
+
+    expect(result.repositories.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(maxActive).toBeGreaterThan(1)
+    expect(maxActive).toBeLessThanOrEqual(3)
+  })
 })
