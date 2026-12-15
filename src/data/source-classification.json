@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T08:34:43.202Z",
+  "generatedAt": "2026-12-15T05:07:54.710Z",
   "mode": "incremental",
   "classifierVersion": "0.2.1",
   "records": [
@@ -1339,7 +1339,7 @@
       "repositoryId": 1147838400,
       "fullName": "anbeime/skill",
       "sourcePushedAt": "2026-12-13T15:18:36Z",
-      "sourceSha": "1f7a54a4e02fcd69289d7003be33ae2f10b85bc9",
+      "sourceSha": "73de604999a6123bd2cb3c1598273e09b06b3203",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -9220,7 +9220,7 @@
       "repositoryId": 1323404274,
       "fullName": "AdamPlatin123/dsh-plugin-radar",
       "sourcePushedAt": "2026-12-13T09:19:10Z",
-      "sourceSha": "61e7e1bac8ae5b11f87f8ecdec3de00a9023ac77",
+      "sourceSha": "d84450f68fbee009bdf4b606ae3822184a7bf366",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -14172,7 +14172,7 @@
       "repositoryId": 1333141598,
       "fullName": "ChisaAlter/Wisle",
       "sourcePushedAt": "2026-12-13T17:46:28Z",
-      "sourceSha": "0db7a532febda6acff5db15c57c6d3bede4ed79b",
+      "sourceSha": "abe25e1cbf4f9a4141552c1a59e703c32c8d02db",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -22596,7 +22596,7 @@
       "repositoryId": 1333321333,
       "fullName": "anywhere-labs/dsh-desktop",
       "sourcePushedAt": "2026-12-13T06:13:15Z",
-      "sourceSha": "4cd069b0f709ba7771e8544737d2d4324348884e",
+      "sourceSha": "5089e9c5da0d4a01834f79e603e37b5fd614d0f3",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -28899,7 +28899,7 @@
       "repositoryId": 1333486649,
       "fullName": "ningbainb/deepseek-harness-desktop",
       "sourcePushedAt": "2026-12-10T19:21:18Z",
-      "sourceSha": "1f3d1d9e8a0420fe44935e9183fc4bf09683df2a",
+      "sourceSha": "3c453b2ff1f58f7a9fba6fe7f72b00a7ece073db",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -72656,7 +72656,7 @@
       "repositoryId": 1334225975,
       "fullName": "ukinch605/awesome-dsh-hub",
       "sourcePushedAt": "2026-12-13T15:50:19Z",
-      "sourceSha": "115aab61a86a9f9aa7b88b7e8d05fbd71b65b643",
+      "sourceSha": "71d0db5cdb8a253d8984ea99ce363986c27890f2",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -184226,7 +184226,7 @@
       "repositoryId": 1336488925,
       "fullName": "FeatherHunter/dsh-mattpocock-skills-deck",
       "sourcePushedAt": "2026-12-11T18:08:50Z",
-      "sourceSha": "857160ee2d15caa890df00f7f6123195aa811118",
+      "sourceSha": "162d59f303e7ff1963a909c691b29b4bc1e6f675",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -422400,9 +422400,58 @@
       "repositoryId": 1355618827,
       "fullName": "Artenx/dsh-honeybee",
       "sourcePushedAt": "2026-12-08T12:51:02Z",
-      "sourceSha": "e538ec757b965c4039669cb4f60d38fb31825a89",
-      "disposition": "inconclusive",
-      "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
+      "sourceSha": "46b3d3e5c96793c06c8d9d10f711677fbc72a7ee",
+      "disposition": "include",
+      "classification": {
+        "sourceSha": "46b3d3e5c96793c06c8d9d10f711677fbc72a7ee",
+        "classifierVersion": "0.2.1",
+        "dshRelevance": "recognized",
+        "relevanceSignals": [
+          "repository-name:dsh-honeybee"
+        ],
+        "projectType": "plugin",
+        "category": "agent-session",
+        "categories": [
+          "agent-session",
+          "security",
+          "operations",
+          "development",
+          "data",
+          "ui",
+          "research"
+        ],
+        "matchedSignals": [
+          "repository-name:dsh-honeybee",
+          "packages/dshb/cordis.patch.yml:parsed",
+          "profiles/dshb/cordis.patch.yml:parsed",
+          "cordis.patch.yml",
+          "multiple-package.json",
+          "agent-session",
+          "security",
+          "operations",
+          "development",
+          "data",
+          "ui",
+          "research"
+        ],
+        "typeConfidence": "high",
+        "categoryConfidence": "high",
+        "confidence": "high"
+      },
+      "validation": {
+        "status": "failed",
+        "disposition": "auto_failed",
+        "stage": "sandbox",
+        "sourceSha": "46b3d3e5c96793c06c8d9d10f711677fbc72a7ee",
+        "checkedAt": "2026-12-15T05:05:33.877Z",
+        "dshVersion": "0.1.0-rc.6",
+        "platform": "linux-x64",
+        "validatorVersion": "0.1.2",
+        "executionType": "host-tool",
+        "durationMs": 105738,
+        "errorCode": "PLUGIN_SMOKE_FAILED",
+        "attribution": "plugin"
+      }
     },
     {
       "repositoryId": 1355622725,
@@ -457919,9 +457968,66 @@
       "repositoryId": 1366469793,
       "fullName": "cherrchen/dsh-plugin-multi-root-workspace",
       "sourcePushedAt": "2026-12-13T15:57:05Z",
-      "sourceSha": "65b3e3d57426fc4d87d7980392583f644d5fd777",
-      "disposition": "inconclusive",
-      "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
+      "sourceSha": "4ac82da12248122a3176e1c04378e24c370a48ce",
+      "disposition": "include",
+      "classification": {
+        "sourceSha": "4ac82da12248122a3176e1c04378e24c370a48ce",
+        "classifierVersion": "0.2.1",
+        "dshRelevance": "recognized",
+        "relevanceSignals": [
+          "package.json:dsh.bundle.patch",
+          "cordis.patch.yml:parsed",
+          "repository-name:dsh-plugin-multi-root-workspace"
+        ],
+        "projectType": "plugin",
+        "category": "data",
+        "categories": [
+          "data",
+          "security",
+          "development",
+          "agent-session",
+          "operations",
+          "ui",
+          "research",
+          "communication",
+          "lifestyle"
+        ],
+        "matchedSignals": [
+          "package.json:dsh.bundle.patch",
+          "cordis.patch.yml:parsed",
+          "repository-name:dsh-plugin-multi-root-workspace",
+          "scripts/lib/tui-registry-soak/observer/cordis.patch.yml:parsed",
+          "cordis.patch.yml",
+          "SKILL.md",
+          "multiple-package.json",
+          "data",
+          "security",
+          "development",
+          "agent-session",
+          "operations",
+          "ui",
+          "research",
+          "communication",
+          "lifestyle"
+        ],
+        "typeConfidence": "high",
+        "categoryConfidence": "high",
+        "confidence": "high"
+      },
+      "validation": {
+        "status": "failed",
+        "disposition": "auto_failed",
+        "stage": "sandbox",
+        "sourceSha": "4ac82da12248122a3176e1c04378e24c370a48ce",
+        "checkedAt": "2026-12-15T05:06:43.287Z",
+        "dshVersion": "0.1.0-rc.6",
+        "platform": "linux-x64",
+        "validatorVersion": "0.1.2",
+        "executionType": "web",
+        "durationMs": 172751,
+        "errorCode": "PLUGIN_SMOKE_FAILED",
+        "attribution": "plugin"
+      }
     },
     {
       "repositoryId": 1366478495,
@@ -517273,7 +517379,7 @@
       "repositoryId": 1386559274,
       "fullName": "Onenightcarnival/dsh-toolkit",
       "sourcePushedAt": "2026-12-13T10:55:48Z",
-      "sourceSha": "705ee14fbb616ef7f919541ebc026a4d9045e174",
+      "sourceSha": "4c9fd6700c5a77c4be9bd61c016ab0c5153b9475",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -524238,7 +524344,7 @@
       "repositoryId": 1389253879,
       "fullName": "NoneadChina/Nonead-DSH-Desktop",
       "sourcePushedAt": "2026-12-07T09:03:30Z",
-      "sourceSha": "f0e16e662d5118fd1d3752a7ec4ed37a469c74d8",
+      "sourceSha": "aec12021f35408aa706d696c78cfa8be23218e00",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -560251,7 +560357,7 @@
       "repositoryId": 1401096939,
       "fullName": "JayDataEngineer/melite",
       "sourcePushedAt": "2026-12-13T09:10:29Z",
-      "sourceSha": "983b7ff15965fed549e81c6e1455959f1e9d7a00",
+      "sourceSha": "a11b375c775720d89e7f77bdd89bc2a319c3f098",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -562839,7 +562945,7 @@
       "repositoryId": 1401489479,
       "fullName": "Firefox2100/dsh-agentic-roleplay",
       "sourcePushedAt": "2026-12-13T17:51:04Z",
-      "sourceSha": "a6d5206c8091858605879e57573a93d8bf299b7d",
+      "sourceSha": "fc87205b3f7172d02451b8ad05d49f6ff6312ebe",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -588472,7 +588578,7 @@
       "repositoryId": 1407409202,
       "fullName": "SuperWheel/dsh-cliworker-now",
       "sourcePushedAt": "2026-12-04T01:19:07Z",
-      "sourceSha": "953001452e071c87d74bf72e1d59f6ff8fee54d6",
+      "sourceSha": "dfec0451ce40e9ffcd8e9c6dbcfdc2b036942e9d",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -720909,7 +721015,7 @@
       "repositoryId": 1427827165,
       "fullName": "ShawnRen57/dsh-whale-trail",
       "sourcePushedAt": "2026-12-11T07:49:33Z",
-      "sourceSha": "0f5084a9df4da20576ca2bdf365a2ea5ffe7b387",
+      "sourceSha": "811ecb1414a659ce4179fd45b4c295cc8458ff30",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -782306,7 +782412,7 @@
       "repositoryId": 1432967563,
       "fullName": "ccch1mneyyy/dsh-Go",
       "sourcePushedAt": "2026-12-13T18:20:24Z",
-      "sourceSha": "96cfdd9719d2dc82e89c006153ff62948e972ee8",
+      "sourceSha": "99185ce486ff4355028d2a95a45f3be674660885",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -1078527,7 +1078633,7 @@
       "repositoryId": 1455359687,
       "fullName": "kun111-web/dsh-wuthering-waves-intro",
       "sourcePushedAt": "2026-12-13T11:20:33Z",
-      "sourceSha": "faf2751f7252f070c94adf54586fcb88dbca446d",
+      "sourceSha": "fcb15289191003a7a55d47fcd5d4d3253c03fa13",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -1351580,7 +1351686,7 @@
       "repositoryId": 1489343796,
       "fullName": "gengkeke/polyprism",
       "sourcePushedAt": "2026-12-11T02:36:42Z",
-      "sourceSha": "dfccde7b88c8151c60437aeb2487a6979f14dbb3",
+      "sourceSha": "00ae80016be9d33c233e916374f9ccc61f71be87",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
