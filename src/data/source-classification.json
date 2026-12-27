@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-26T22:18:43.305Z",
+  "generatedAt": "2026-12-27T01:34:08.934Z",
   "mode": "incremental",
   "classifierVersion": "0.2.1",
   "records": [
@@ -9479,7 +9479,7 @@
       "repositoryId": 1323404274,
       "fullName": "AdamPlatin123/dsh-plugin-radar",
       "sourcePushedAt": "2026-12-26T01:49:04Z",
-      "sourceSha": "ab51f72ad88369b45eb390c67c1680a29d64251f",
+      "sourceSha": "01e4c61d8720436b6669330eceee9d7bda5e93ee",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -72552,7 +72552,7 @@
       "repositoryId": 1334225975,
       "fullName": "ukinch605/awesome-dsh-hub",
       "sourcePushedAt": "2026-12-26T15:20:33Z",
-      "sourceSha": "1d8a6fac29c8ebd9a620600d45752866a11ad143",
+      "sourceSha": "d50858236cee22e420cce981c3fb7a55147e0f9b",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -481474,7 +481474,7 @@
       "repositoryId": 1373676024,
       "fullName": "BotHarness/DeepSeekBot",
       "sourcePushedAt": "2026-12-26T18:13:29Z",
-      "sourceSha": "6f6f3535010e9ec7adf0bb120e7b3dafd3101371",
+      "sourceSha": "d1a9b851834c71e7571192527986a41b904b5b79",
       "disposition": "inconclusive",
       "failureCode": "SOURCE_CLASSIFICATION_SIZE_LIMIT"
     },
@@ -1092135,8 +1092135,54 @@
       "fullName": "Lng-ux/dsh-nebula-mind",
       "sourcePushedAt": "2026-12-26T13:51:43Z",
       "sourceSha": "20696bfa06654d5b90844b4318cad0e28ec468f3",
-      "disposition": "inconclusive",
-      "failureCode": "SOURCE_CLASSIFICATION_TIMEOUT"
+      "disposition": "include",
+      "classification": {
+        "sourceSha": "20696bfa06654d5b90844b4318cad0e28ec468f3",
+        "classifierVersion": "0.2.1",
+        "dshRelevance": "recognized",
+        "relevanceSignals": [
+          "package.json:dsh.bundle.patch",
+          "cordis.patch.yml:parsed",
+          "repository-name:dsh-nebula-mind"
+        ],
+        "projectType": "plugin",
+        "category": "development",
+        "categories": [
+          "development",
+          "agent-session",
+          "data",
+          "operations",
+          "security",
+          "ui"
+        ],
+        "matchedSignals": [
+          "package.json:dsh.bundle.patch",
+          "cordis.patch.yml:parsed",
+          "repository-name:dsh-nebula-mind",
+          "cordis.patch.yml",
+          "development",
+          "agent-session",
+          "data",
+          "operations",
+          "security",
+          "ui"
+        ],
+        "typeConfidence": "high",
+        "categoryConfidence": "high",
+        "confidence": "high"
+      },
+      "validation": {
+        "status": "passed",
+        "disposition": "verified",
+        "stage": "sandbox",
+        "sourceSha": "20696bfa06654d5b90844b4318cad0e28ec468f3",
+        "checkedAt": "2026-12-27T01:33:00.217Z",
+        "dshVersion": "0.1.0-rc.6",
+        "platform": "linux-x64",
+        "validatorVersion": "0.1.2",
+        "executionType": "web",
+        "durationMs": 87417
+      }
     },
     {
       "repositoryId": 1456585600,
