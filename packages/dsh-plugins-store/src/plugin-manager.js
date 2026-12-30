@@ -8,7 +8,7 @@ import {
   getInstalledPluginRemoveTarget,
   parseInstalledPluginList,
 } from './installed-plugins.js'
-import { isAuthorizedLocalRequest, isAuthorizedRequest, readJsonBody, sendJson } from './installer.js'
+import { isAuthorizedLocalRequest, isAuthorizedRequest, isDesktopHostEntry, readJsonBody, sendJson } from './installer.js'
 
 const REMOVE_PLUGIN_ARGS = Object.freeze([
   'plugin', '--profile', 'web', '--config.ignore-scripts=true', 'remove',
@@ -29,7 +29,7 @@ function commandOutput(result) {
     .slice(-8000)
 }
 
-function resolveWebProfileDir(env = process.env, userHome = homedir()) {
+function resolveProfileDir(profile, env = process.env, userHome = homedir()) {
   const configured = env.DSH_HOME?.trim()
   const root = configured === undefined || configured.length === 0
     ? join(userHome, '.dsh')
@@ -38,7 +38,50 @@ function resolveWebProfileDir(env = process.env, userHome = homedir()) {
       : configured.startsWith('~/') || configured.startsWith('~\\')
         ? join(userHome, configured.slice(2))
         : configured
-  return join(resolve(root), 'profiles', 'web')
+  return join(resolve(root), 'profiles', profile)
+}
+
+function resolveWebProfileDir(env = process.env, userHome = homedir()) {
+  return resolveProfileDir('web', env, userHome)
+}
+
+function resolveDesktopProfileDir({ argv = process.argv, env = process.env, userHome = homedir() } = {}) {
+  const runtimeDir = typeof argv?.[2] === 'string' ? argv[2].trim() : ''
+  if (runtimeDir.length > 0 && !runtimeDir.startsWith('-')) {
+    return runtimeDir
+  }
+  return resolveProfileDir('desktop', env, userHome)
+}
+
+async function readInstalledPackageVersion(profileDir, packageName) {
+  try {
+    const pkgPath = join(profileDir, 'node_modules', ...packageName.split('/'), 'package.json')
+    const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
+    return typeof pkg?.version === 'string' && pkg.version.length > 0 ? pkg.version : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function readInstalledPluginsFromProfileDir(profileDir, {
+  readManifest = readProfileManifest,
+  readPackageVersion = readInstalledPackageVersion,
+} = {}) {
+  const manifest = await readManifest(profileDir)
+  const rawDependencies = manifest?.dependencies
+  if (rawDependencies === null || typeof rawDependencies !== 'object' || Array.isArray(rawDependencies)) {
+    return []
+  }
+  const entries = await Promise.all(
+    Object.entries(rawDependencies).map(async ([name, from]) => {
+      const version = await readPackageVersion(profileDir, name)
+      return [name, {
+        ...(typeof from === 'string' && from.length > 0 ? { from } : {}),
+        ...(typeof version === 'string' && version.length > 0 ? { version } : {}),
+      }]
+    }),
+  )
+  return parseInstalledPluginList([{ dependencies: Object.fromEntries(entries) }])
 }
 
 async function readProfileManifest(profileDir) {
@@ -131,7 +174,22 @@ async function runRemovalCommand(target, options) {
   }
 }
 
-export async function listInstalledPlugins({ runner, execPath, cliPath, signal }) {
+export async function listInstalledPlugins({
+  runner,
+  execPath,
+  cliPath,
+  signal,
+  profileDir,
+  argv = process.argv,
+  env = process.env,
+  userHome = homedir(),
+  readManifest = readProfileManifest,
+  readPackageVersion = readInstalledPackageVersion,
+}) {
+  if (isDesktopHostEntry(cliPath)) {
+    const targetDir = profileDir ?? resolveDesktopProfileDir({ argv, env, userHome })
+    return readInstalledPluginsFromProfileDir(targetDir, { readManifest, readPackageVersion })
+  }
   assertRunnerConfig({ runner, execPath, cliPath })
   const result = await runner(execPath, [cliPath, ...INSTALLED_PLUGIN_LIST_ARGS], signal)
   return parseInstalledPluginList(result.stdout)
@@ -150,6 +208,9 @@ export async function removeInstalledPlugin(name, {
   readManifest = readProfileManifest,
   writeManifest = writeProfileManifest,
 }) {
+  if (platform === 'win32' && isDesktopHostEntry(cliPath)) {
+    throw new Error('当前运行在 DSH Desktop Host 环境中，无法将桌面 Host 入口作为 DSH CLI 执行插件卸载，请改用 DSH CLI 操作')
+  }
   assertRunnerConfig({ runner, execPath, cliPath })
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('插件卸载超时设置无效')
   const snapshot = buildInstalledPluginSnapshot(installed)
