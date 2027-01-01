@@ -260,4 +260,21 @@ describe('plugin installation HTTP handler', () => {
     await firstHandled
     expect(firstResponse.statusCode).toBe(200)
   })
+
+  it('rejects installPlan with a clear error instead of invoking dsh-desktop-host as CLI', async () => {
+    const runner = vi.fn()
+    await expect(installPlan({
+      executable: true,
+      source: 'npm',
+      target: 'dsh-example',
+      args: ['plugin', '--profile', 'web', 'add', 'npm:dsh-example'],
+    }, {
+      runner,
+      execPath: 'C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe',
+      cliPath: 'C:\\app\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\index.js',
+      signal: new AbortController().signal,
+    })).rejects.toThrow('Desktop Host')
+
+    expect(runner).not.toHaveBeenCalled()
+  })
 })

@@ -195,4 +195,55 @@ describe('local plugin manager', () => {
     expect(removeResponse.statusCode).toBe(502)
     expect(removeResponse.body).toEqual({ ok: false, message: 'pnpm failed' })
   })
+
+  it('reads desktop profile manifest directly instead of invoking dsh-desktop-host as CLI', async () => {
+    const runner = vi.fn()
+    const readManifest = vi.fn().mockResolvedValue({
+      dependencies: {
+        'dsh-plugins-store': '^0.1.4',
+        'dsh-lark-bot': 'github:PlutoKeating/dsh-lark-bot#abcdef1',
+      },
+    })
+    const readPackageVersion = vi.fn(async (_dir, name) => (
+      name === 'dsh-plugins-store' ? '0.1.4' : undefined
+    ))
+
+    const plugins = await listInstalledPlugins({
+      runner,
+      execPath: 'C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe',
+      cliPath: 'C:\\Program Files\\DeepSeek Harness\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\index.js',
+      signal: new AbortController().signal,
+      argv: ['DeepSeek Harness.exe', 'dsh-desktop-host/lib/index.js', 'C:\\Users\\alice\\.dsh\\profiles\\desktop'],
+      readManifest,
+      readPackageVersion,
+    })
+
+    expect(runner).not.toHaveBeenCalled()
+    expect(readManifest).toHaveBeenCalledWith(expect.stringContaining('desktop'))
+    expect(plugins).toEqual([
+      { name: 'dsh-plugins-store', from: '^0.1.4', version: '0.1.4' },
+      { name: 'dsh-lark-bot', from: 'github:PlutoKeating/dsh-lark-bot#abcdef1' },
+    ])
+  })
+
+  it('rejects win32 removal with a clear error instead of invoking dsh-desktop-host as CLI', async () => {
+    const runner = vi.fn()
+    const readManifest = vi.fn()
+    const writeManifest = vi.fn()
+
+    await expect(removeInstalledPlugin('dsh-example', {
+      installed: [{ name: 'dsh-example', version: '1.0.0' }],
+      runner,
+      execPath: 'C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe',
+      cliPath: 'C:\\app\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\index.js',
+      signal: new AbortController().signal,
+      platform: 'win32',
+      readManifest,
+      writeManifest,
+    })).rejects.toThrow('Desktop Host')
+
+    expect(runner).not.toHaveBeenCalled()
+    expect(readManifest).not.toHaveBeenCalled()
+    expect(writeManifest).not.toHaveBeenCalled()
+  })
 })

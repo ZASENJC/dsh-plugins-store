@@ -116,6 +116,12 @@ export function isAuthorizedRequest(request) {
   }
 }
 
+const DESKTOP_HOST_ENTRY = /(?:^|[\\/])dsh-desktop-host(?:[\\/]|$)/i
+
+export function isDesktopHostEntry(cliPath) {
+  return typeof cliPath === 'string' && DESKTOP_HOST_ENTRY.test(cliPath)
+}
+
 export async function installPlan(plan, {
   runner,
   execPath,
@@ -123,6 +129,9 @@ export async function installPlan(plan, {
   signal,
 }) {
   const safePlan = assertInstallPlan(plan)
+  if (isDesktopHostEntry(cliPath)) {
+    throw new Error('当前运行在 DSH Desktop Host 环境中，无法将桌面 Host 入口作为 DSH CLI 执行插件安装，请改用 DSH CLI 操作')
+  }
   if (typeof runner !== 'function' || !execPath || !cliPath) {
     throw new Error('DSH 安装器不可用')
   }
